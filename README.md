@@ -65,7 +65,6 @@ Self-test: `node check.js`. Settings and chats live in `~/.moltro/`.
 | `moltro/skills/` | The built-in skills |
 | `moltro/general knowledge and purpose.txt` | The full technical guide: read this to change the code |
 | `*.html`, `*.png`, `folder.js` | Early design concepts and sprite sheets |
-| `coin-game/` | A small coin-collecting test game |
 
 ## License
 
