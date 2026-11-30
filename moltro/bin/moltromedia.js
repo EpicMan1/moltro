@@ -10,7 +10,7 @@ import path from "node:path";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { E, rgb, fg, strip, width, fit, wrap, clip, secs, thumbLines, clipboardImageRaw } from "../tui.js";
 import { MASCOT, MASCOT_CELLS } from "../sprites.js";
-import { listModels, PROVIDERS, splitThink, STUDIO } from "../agent.js";
+import { listModels, findLmStudio, PROVIDERS, splitThink, STUDIO } from "../agent.js";
 import { STUDIO_TOOLS, LENGTHS, VIDEO_SIZES, videoSizeText, imageModel, SHAPES, CUSTOM_SIZES, parseSize, sizeOf, SAMPLERS, samplerName, submitJob, writePrompt, writeSong, openPath, revealPath, playAudio, stopAudio } from "../media.js";
 
 const out = process.stdout, inp = process.stdin;
@@ -482,7 +482,9 @@ function pickTool(id) { if (cfg.tool === id) return; cfg.tool = id; focus = -1; 
 function toggleMode() { const t = tool(); if (!t.modes) return; cfg.mode[t.id] = modeOf(t) === "ai" ? "force" : "ai"; save(); note(modeOf(t) === "ai" ? "AI prompt: your idea is turned into a full prompt first" : "Force prompt: sent exactly as you type it", fg(t.color)); }
 const modelName = t => { const m = cfg.models[t.id] ?? t.model?.def; return t.model ? (t.model.show?.(m) ?? m ?? "default") : t.engine; };
 let lms = null;
+const lmsPort = findLmStudio().catch(() => {}); // LM Studio serves on 1234 or 1235: find which before the first prompt
 async function promptModel() { // the /prompt-writer pick, else a loaded LLM, else the first one there is
+  await lmsPort;
   if (cfg.promptModel) return cfg.promptModel;
   lms ??= await listModels().catch(() => []);
   const m = lms.find(x => x.loaded && x.tools !== false) || lms.find(x => /groot/i.test(x.id)) || lms[0];
