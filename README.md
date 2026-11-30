@@ -4,11 +4,11 @@ A terminal coding agent for **local AI models**: think "Claude Code, but for the
 
 No cloud, no API bill, no npm dependencies. Plain Node.js.
 
-<img src="sprites.png" alt="Phyelles, Moltro's folder mascot, with its idle, thinking, done and error animations" width="600">
-
 ## Moltro, the coding agent
 
 Run `moltro` in any project folder and chat with a local model that can work on your code. It talks to **Ollama** or **LM Studio** (and starts them if they aren't running).
+
+![Moltro adding a --fahrenheit flag to a small project: it reads the file, edits it, checks it, and explains the change](screenshots/moltro.png)
 
 **What the model can do**
 - Read, write and edit files, search the project, run shell commands
@@ -22,7 +22,7 @@ Run `moltro` in any project folder and chat with a local model that can work on 
 - Optional reviewer: a second model reviews each change before it's accepted
 
 **In the app**
-- `shift+tab`: modes (auto-edit, plan, ask)
+- `shift+tab`: modes (Read-only, Ask first, Edit freely, Full access)
 - `/effort`: low (fast), medium, high (careful)
 - `/model`: switch models
 - `/rewind`: undo back to an earlier message, code included
@@ -30,11 +30,15 @@ Run `moltro` in any project folder and chat with a local model that can work on 
 - `/stats`: speed and usage
 - `@skill`: run a skill. Ten are built in (review, fix, test, polish, commit…), and you can write your own as markdown.
 
-The mascot is **Phyelles**, a little animated folder.
+The mascot is **Phyelles**, a little animated folder:
+
+<img src="sprites.png" alt="Phyelles' idle, thinking, done, error and stopped animations" width="600">
 
 ## moltromedia, the media studio
 
 Run `moltromedia` for a full-screen studio with six tools: **Image, Speech, Sound effects, Music, Video, 3D**.
+
+![moltromedia making a picture: a local LLM turns "a cozy cabin in a snowy forest at dusk" into a full prompt, then the image appears in the feed](screenshots/moltromedia.png)
 
 - Describe what you want and press ⏎. Results show up in a feed with Play, Open and Show in Finder buttons.
 - **AI prompt** mode has a local LLM turn a short idea into a full prompt (and write song lyrics). **Force prompt** sends exactly what you typed.
