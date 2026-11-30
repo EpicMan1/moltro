@@ -1,0 +1,16 @@
+{
+  "name": "moltro",
+  "version": "0.1.0",
+  "description": "A terminal coding agent for your local Ollama and LM Studio models, with Phyelles the folder. Plus moltromedia, a terminal media studio.",
+  "type": "module",
+  "bin": {
+    "moltro": "bin/moltro.js",
+    "moltromedia": "bin/moltromedia.js"
+  },
+  "scripts": {
+    "check": "node check.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

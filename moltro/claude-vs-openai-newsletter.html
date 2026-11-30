@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Claude vs OpenAI — Late 2026 Research Report</title>
+    <link href="https://fonts.googleapis.com/ajax/libs/googlefonts/2.0/googlefonts.css?family=Inter:wght=400|700|900&family=DM+Serif:wght=400|600" rel="stylesheet" />
+    <style>
+        :root {
+            --bg: #0c0e14;
+            --bg-elev: #13161e;
+            --card: #171a23;
+            --card-hover: #1d212b;
+            --border: #262a35;
+            --border-soft: #1e222b;
+            --text: #e6ebf2;
+            --text-muted: #9aa3b0;
+            --accent: #5b9cff;
+            --accent-2: #3d7ef5;
+            --accent-glow: rgba(91,156,255,0.18);
+            --anthropic: #d97759;
+            --openai: #34d39f;
+            --gold: #f0b800;
+            --mono: monospace;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html {
+            font-family: Inter, system-ui, sans-serif;
+            color: var(--text);
+            background-color: var(--bg);
+        }
+
+        body {
+            min-height: 100vh;
+            padding: 0 0 80px;
+            line-height: 1.65;
+            scroll-behavior: smooth;
+        }
+
+        .container {
+            max-width: 1080px;
+            margin: 0 auto;
+            padding: 0 24px;
+        }
+
+        /* Hero */
+        .hero {
+            padding: 64px 0 48px;
+            background: linear-gradient(160deg, #0f1219 0%, var(--bg) 60%);
+            border-bottom: 1px solid var(--border);
+        }
+        .hero-brand {
+            font-family: DM Serif, Georgia, serif;
+            font-size: 42px;
+            font-weight: 600;
+            letter-spacing: -1px;
+            margin-bottom: 12px;
+        }
+        .hero-sub {
+            font-family: Inter, sans-serif;
+            font-size: 15px;
+            color: var(--text-muted);
+            margin-top: 8px;
+        }
+        .badge-premium {
+            font-family: Inter, sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            text-transform: uppercase;
+            padding: 6px 12px;
+            background-color: rgba(240,184,0,0.15);
+            border: 1px solid rgba(240,184,0,0.4);
+            border-radius: 100px;
+            color: var(--gold);
+        }
+
+        /* Nav tab bar */
+        .tabbar {
+            margin: 20px 0 32px;
+            display: flex;
+            justify-content: space-evenly;
+            gap: 4px;
+        }
+        .tabbar a {
+            font-family: Inter, sans-serif;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-muted);
+            padding: 12px 18px;
+            background-color: transparent;
+            border-bottom: 2px solid transparent;
+            border-radius: 8px 8px 0 0;
+        }
+        .tabbar a:hover { color: var(--text); background-color: var(--bg-elev); }
+        .tabbar a.active { color: var(--text); border-color: var(--accent); }
+
+        /* Cards / Panels */
+        .panel {
+            margin-top: 16px;
+            background-color: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            transition: background-color 180ms;
+        }
+        .panel:hover { background-color: var(--card-hover); }
+        .panel-head {
+            font-family: Inter, sans-serif;
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            padding: 18px 24px;
+            border-bottom: 1px solid var(--border-soft);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .panel-body { padding: 22px 24px 26px; }
+
+        .panel.collapsed .panel-content { display: none; }
+        .chevron {
+            font-family: Inter;
+            font-size: 14px;
+            color: var(--text-muted);
+            transition: transform 180ms;
+        }
+        .panel.collapsed .chevron { transform: rotate(-90deg); }
+
+        h2 { font-family: DM Serif, Georgia, serif; font-size: 22px; font-weight: 600; margin: 0 0 10px; }
+        h3 { font-family: Inter, sans-serif; font-size: 16px; font-weight: 700; margin: 0 0 8px; color: var(--text); }
+        p { font-size: 15px; margin-top: 10px; color: var(--text); }
+
+        .muted { color: var(--text-muted); }
+        .highlight { color: var(--accent); font-weight: 700; }
+        .anthropic { color: var(--anthropic); font-weight: 700; }
+        .openai { color: var(--openai); font-weight: 700; }
+
+        /* Tables */
+        table {
+            width: 100%;
+            margin: 14px 0;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+        th, td { padding: 10px 14px; border-bottom: 1px solid var(--border-soft); }
+        th {
+            background-color: var(--bg-elev);
+            font-family: Inter, sans-serif;
+            font-weight: 700;
+            font-size: 12px;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+        td:first-child { font-weight: 700; }
+
+        .stat-row { display: flex; justify-content: space-between; margin-top: 14px; }
+        .stat {
+            font-family: Inter, sans-serif;
+            font-size: 13px;
+        }
+        .stat .label { color: var(--text-muted); font-size: 12px; }
+        .stat .value { font-weight: 700; font-size: 15px; }
+
+        /* Comparison cards */
+        .grid-2 { display: grid; grid-column: 1fr 1fr; gap: 16px; margin: 16px 0; }
+        .cmp-card {
+            background-color: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .cmp-card .win-anthropic { border-top-color: var(--anthropic); border-top-width: 3px; }
+        .cmp-card .win-openai { border-top-color: var(--openai); border-top-width: 3px; }
+        .cmp-card h4 {
+            font-family: Inter, sans-serif;
+            font-size: 16px;
+            font-weight: 700;
+            margin: 0 0 10px;
+        }
+        .cmp-card ul { font-size: 14px; margin-top: 8px; }
+        .cmp-card li { padding: 3px 0; margin: 0; }
+
+        /* Chip */
+        .chip {
+            font-family: Inter;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            padding: 5px 10px;
+            background-color: var(--bg-elev);
+            border-radius: 6px;
+            color: var(--text-muted);
+        }
+
+        .footer-note {
+            font-family: Inter, sans-serif;
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-top: 40px;
+            padding: 20px 24px;
+            border-top: 1px solid var(--border);
+            border-bottom: none;
+        }
+
+        @media (max-width: 760px) {
+            .hero-brand { font-size: 32px; }
+            .grid-2 { grid-column: 1fr; }
+            .tabbar { flex-wrap: wrap; justify-content: start; }
+            .tabbar a { padding: 10px 14px; font-size: 13px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header class="hero">
+            <div class="hero-brand">Claude vs OpenAI — Late 2026</div>
+            <div class="hero-sub">Premium Research Report &nbsp;·&nbsp; Saturday, November 28, 2026</div>
+            <span class="badge-premium">● Industry-Grade Insights</span>
+        </header>
+
+        <nav class="tabbar">
+            <a href="#overview">01 · Overview</a>
+            <a href="#claude">02 · Claude Lineup</a>
+            <a href="#openai">03 · OpenAI Lineup</a>
+            <a href="#verdict">04 · Verdict</a>
+            <a href="#community">05 · Community</a>
+            <a href="#ipo">06 · IPO & Market</a>
+        </nav>
+
+        <!-- OVERVIEW -->
+        <section class="panel" id="overview">
+            <div class="panel-head">
+                <span>Overview — Two Frontiers, One Era</span>
+                <span class="chevron">▼</span>
+            </div>
+            <div class="panel-content panel-body">
+                <p>In late 2026, two companies dominate the AI frontier: <span class="anthropic">Anthropic (Claude)</span> and <span class="openai">OpenAI (GPT)</span>. Both ship 1M-context models with 128K output caps, but they diverge sharply in philosophy. Anthropic leans toward precise, reliable agent tooling and enterprise API use. OpenAI leans toward broad multimodal generation—images, video (Sora), and real-time voice.</p>
+                <p>The everyday verdict from users is clear: ship code and build agents? Anthropic wins. Need a general assistant that browses, generates visuals, and handles wide tasks? ChatGPT Pro. Most serious developers use <strong>both</strong>, switching per task.</p>
+            </div>
+        </section>
+
+        <!-- CLAUDE -->
+        <section class="panel" id="claude">
+            <div class="panel-head">
+                <span>The Claude Lineup <span class="chip">Anthropic</span></span>
+                <span class="chevron">▼</span>
+            </div>
+            <div class="panel-content panel-body">
+                <h2>Four classes · 1M context · 128K output</h2>
+                <table>
+                    <thead><tr><th>Model</th><th>Best For</th><th>Input / Output ($/M)</th></tr></thead>
+                    <tbody>
+                        <tr><td>Fable 5.2</td><td>Top-tier long-horizon agentic work</td><td>$8 / $40</td></tr>
+                        <tr><td>Opus 5.5</td><td>Recommended default; long agentic coding</td><td>$4 / $20</td></tr>
+                        <tr><td>Sonnet 5.5</td><td>Everyday workhorse; speed × intelligence</td><td>$2 / $10</td></tr>
+                        <tr><td>Haiku 5.5</td><td>High-volume, latency-sensitive tasks</td><td>$0.10 / $0.50</td></tr>
+                    </tbody>
+                </table>
+                <p>Opus 5.5 (released Sept 22, 2026) is now the default starting point, performing near Fable 5.1 at ~40% less cost. Haiku 5.5 handles classification, extraction, and routing at the lowest price.</p>
+            </div>
+        </section>
+
+        <!-- OPENAI -->
+        <section class="panel" id="openai">
+            <div class="panel-head">
+                <span>The OpenAI Lineup <span class="chip">GPT</span></span>
+                <span class="chevron">▼</span>
+            </div>
+            <div class="panel-content panel-body">
+                <h2>Current frontier models</h2>
+                <table>
+                    <thead><tr><th>Model</th><th>Best For</th><th>Input / Output ($/M)</th></tr></thead>
+                    <tbody>
+                        <tr><td>GPT-6 Astra</td><td>Most demanding work</td><td>$10 / $50</td></tr>
+                        <tr><td>GPT-6.1 Sol</td><td>Near-Astra performance, lower cost</td><td>—</td></tr>
+                        <tr><td>GPT-6 Luna</td><td>Efficient, high-volume tasks</td><td>$0.10</td></tr>
+                        <tr><td>GPT-5.5</td><td>Extremely strong coding; 1,000+ tool calls</td><td>$5 / $45</td></tr>
+                        <tr><td>GPT-5.4</td><td>Unified frontier: reasoning + agentic</td><td>—</td></tr>
+                    </tbody>
+                </table>
+                <p>GPT-6 Astra leads BenchAlign v5.8 at 85.7. Proprietary models hold a clear edge over open-weight options (like GPT-OSS, which lags). GPT-5.5 can make 1,000+ tool calls in a row and self-check before sending.</p>
+            </div>
+        </section>
+
+        <!-- VERDICT -->
+        <section class="panel" id="verdict">
+            <div class="panel-head">
+                <span>Everyday Verdict — Quality &amp; Cost</span>
+                <span class="chevron">▼</span>
+            </div>
+            <div class="panel-content panel-body">
+                <div class="grid-2">
+                    <div class="cmp-card win-anthropic">
+                        <h4 class="anthropic">Claude Sonnet 5.5</h4>
+                        <p>The everyday workhorse at $2 in / $10 out. Best value if you want quality without paying top price. Step up to Opus 5.5 for heavy coding.</p>
+                        <span class="chip">Best Value</span>
+                    </div>
+                    <div class="cmp-card win-openai">
+                        <h4 class="openai">GPT-5.4 / GPT-6.1 Sol</h4>
+                        <p>Unified frontier (GPT-5.4) or near-Astra at lower cost (Sol). Strong for hard professional work: law, finance, software development.</p>
+                        <span class="chip">OpenAI Pick</span>
+                    </div>
+                </div>
+                <p><strong>Recommendation:</strong> Go with Claude Sonnet 5.5 for everyday quality/cost balance. Only step up to Opus 5.5 / Fable 5.2 (Claude) or Astra / GPT-6.1 Sol (OpenAI) for the hardest, long-horizon, or heavy codex-type jobs.</p>
+            </div>
+        </section>
+
+        <!-- COMMUNITY -->
+        <section class="panel" id="community">
+            <div class="panel-head">
+                <span>Community Verdict — What Users Say</span>
+                <span class="chevron">▼</span>
+            </div>
+            <div class="panel-content panel-body">
+                <div class="grid-2">
+                    <div class="cmp-card win-anthropic">
+                        <h4 class="anthropic">Anthropic Wins For</h4>
+                        <ul>
+                            <li><strong>Coding &amp; agents:</strong> precise tool/schema following, reliable nested tool calls, less hallucination.</li>
+                            <li><strong>Production reliability:</strong> consistent adherence to system prompts across chained calls.</li>
+                            <li><strong>Long-context:</strong> leads MRCR multi-needle retrieval at 1M tokens.</li>
+                            <li><strong>Enterprise API:</strong> sold into GitHub Copilot, Cursor, Windsurf.</li>
+                        </ul>
+                    </div>
+                    <div class="cmp-card win-openai">
+                        <h4 class="openai">OpenAI Wins For</h4>
+                        <ul>
+                            <li><strong>Multimodal generation:</strong> image gen, video via Sora, real-time voice API.</li>
+                            <li><strong>General-purpose:</strong> ChatGPT Pro is the easiest all-in assistant.</li>
+                            <li><strong>Speed &amp; cost:</strong> some users report GPT models are faster and cheaper per token.</li>
+                            <li><strong>Deterministic logic:</strong> scores better on factual retrieval benchmarks.</li>
+                        </ul>
+                    </div>
+                </div>
+                <p>Reddit sentiment (r/vibecoding, r/codex, r/ChatGPT): developers who ship code daily prefer Claude Code (local terminal, sub-agents, persistent <code>CLAUDE.md</code> memory), while general users lean ChatGPT Pro. Bottom line: most serious developers use both.</p>
+            </div>
+        </section>
+
+        <!-- IPO -->
+        <section class="panel" id="ipo">
+            <div class="panel-head">
+                <span>Anthropic IPO &amp; Market <span class="chip">Public Now</span></span>
+                <span class="chevron">▼</span>
+            </div>
+            <div class="panel-content panel-body">
+                <h2>The IPO (Nov 19, 2026)</h2>
+                <p>Anthropic completed its IPO on <span class="highlight">November 19, 2026</span>, listing on the Nasdaq Global Select Market under the ticker <span class="highlight">ANT</span>. With an offer price of $83, it raised roughly $81.3B across ~980M shares—one of the largest IPOs ever recorded. Seven strategic partners, including Google and Nvidia, bought $26B of non-voting stock via concurrent private placement.</p>
+
+                <div class="stat-row">
+                    <div class="stat"><div class="label">Opened</div><div class="value">$111.50</div></div>
+                    <div class="stat"><div class="label">Closed</div><div class="value">$97.17</div></div>
+                    <div class="stat"><div class="label">Market Cap</div><div class="value">$1.3–1.4T</div></div>
+                    <div class="stat"><div class="label">Revenue (9mo)</div><div class="value">$33.2B</div></div>
+                </div>
+
+                <table>
+                    <thead><tr><th>Milestone</th><th>Valuation / Detail</th></tr></thead>
+                    <tbody>
+                        <tr><td>Series H (May 2026)</td><td>$965B post-money ($65B round)</td></tr>
+                        <tr><td>Secondary market (Sept 2026)</td><td>~$1T – $1.15T</td></tr>
+                        <tr><td>IPO close (Nov 19, 2026)</td><td>~$1.3–1.4T cap, ~$97/share</td></tr>
+                    </tbody>
+                </table>
+
+                <h3>Tokenized "PreStocks" (ANTHROPIC / ANTHRP)</h3>
+                <p>Separate from real equity: tokenized wrappers on Solana/Coinbase trade near <strong>$570–600</strong> as of late Nov 2026. Their market cap is only millions of dollars—they are crypto tokens, <strong>not Anthropic shares</strong>.</p>
+            </div>
+        </section>
+    </div>
+
+    <div class="container">
+        <p class="footer-note">Report generated from: platform.claude.com (model overview), developers.openai.com (compare), benchmark and Reddit/press coverage on Claude vs OpenAI, and IPO filing / market data for the Nov 19, 2026 listing. Figures reflect late-November 2026 data.</p>
+    </div>
+
+    <script>
+        (function() {
+            var panels = document.querySelectorAll('.panel');
+            panels.forEach(function(panel) {
+                var head = panel.querySelector('.panel-head');
+                head.style.cursor = 'pointer';
+                head.addEventListener('click', function() {
+                    panel.classList.toggle('collapsed');
+                });
+            });
+            // collapse all but first
+            Array.from(panels).slice(1).forEach(function(p){ p.classList.add('collapsed'); });
+
+            var tabs = document.querySelectorAll('.tabbar a');
+            window.addEventListener('scroll', function() {
+                var scrollY = window.scrollY + 180;
+                var current = null;
+                document.querySelectorAll('.panel').forEach(function(sec) {
+                    if (sec.getBoundingClientRect().top <= 200) current = sec.id;
+                });
+                tabs.forEach(function(a) {
+                    a.classList.toggle('active', a.getAttribute('href') === '#' + current);
+                });
+            });
+        })();
+    </script>
+</body>
+</html>

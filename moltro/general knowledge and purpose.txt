@@ -1,0 +1,551 @@
+MOLTRO: GENERAL KNOWLEDGE AND PURPOSE
+=====================================
+
+Read this first if you are an AI (or a person) working on or inside Moltro.
+
+
+1. WHAT IT IS
+-------------
+Moltro is a terminal coding harness for LOCAL AI models. It talks to models served
+by Ollama or LM Studio on the user's own computer and gives them tools: read/edit
+files, run commands, browse, play-test web pages, make media, use skills and MCP apps.
+Think "Claude Code, but for local models".
+
+  - Start it:        moltro            (run from any project folder; that folder is the working directory)
+  - Install:         npm link inside this folder (it already is; `moltro` points here)
+  - Self-check:      node check.js     (offline tool tests, prints "tools ok")
+                     node check.js live  (also runs one real turn against a local model)
+  - Runtime:         Node 20+ (built on 22), plain ESM JavaScript, ZERO npm dependencies.
+
+NAMES (important, don't mix these up):
+  - "Moltro" is simply the name of the harness: the app, the command, this folder.
+    It used to be called "Bionic". It was renamed so it isn't confused with LM Studio,
+    whose app on this Mac is now called Bionic.app.
+  - The mascot is a tan folder named PHYELLES (pronounced like "files").
+    Phyelles is the animated character in the top-left of the TUI. Phyelles is not
+    the harness and not the model.
+  - The model is whatever local model is selected (for example groot:19b-a3b).
+    When asked "what AI are you?", it answers with its real model name, running in
+    the Moltro harness.
+
+
+2. FILES
+--------
+  bin/moltro.js   The terminal UI: full-screen ANSI drawing (diff-rendered), input box,
+                  slash commands, pickers, @skill menu, /stats screen, message queue,
+                  sessions, gallery page, starting Ollama/LM Studio.
+  agent.js        The brain: providers, system prompt, tool definitions and their code,
+                  the agent loop (stream reply -> run tools -> repeat), retries,
+                  forgiving edits, helper agents, automatic checks and play-tests.
+  skills.js       Loads and saves skills (built-in, global, project).
+  skills/         The 10 built-in skills that ship with Moltro (markdown files).
+  mcp.js          MCP client (connects to apps listed in ~/.moltro/mcp.json).
+  browser.js      Headless Chrome for screenshot_page and playtest.
+  sprites.js      Phyelles' pixel-art animation frames (idle, thinking, done, error).
+  check.js        Self-test.
+  package.json    name "moltro", bin "moltro" -> bin/moltro.js.
+
+User data lives in ~/.moltro/ (an old ~/.bionic folder is moved there automatically):
+  config.json     settings: provider, model, effort, mode, API keys (file mode 0600)
+  mcp.json        MCP servers to connect
+  sessions/       saved conversations
+  stats.jsonl     one line per reply/tool call/turn, used by /stats
+  skills/         the user's global skills
+
+Per project (optional):
+  .moltro/skills/  skills for that project only
+  MOLTRO.md        project notes, added to the system prompt automatically
+                   (an older BIONIC.md is still read if MOLTRO.md doesn't exist)
+
+
+3. MODELS AND PROVIDERS
+-----------------------
+  - Ollama on http://localhost:11434, LM Studio on port 1234 or 1235 (Moltro probes
+    both; on this Mac LM Studio serves on 1235).
+  - Both are used through the OpenAI-compatible /v1/chat/completions API with
+    streaming (SSE).
+  - Moltro starts Ollama / LM Studio itself if they aren't running.
+  - /model switches model; the list shows both providers and capability tags such as
+    [thinking] [images] [tools].
+  - Network timeouts are disabled on purpose: Ollama buffers a tool call's arguments
+    and sends them all at the end, which used to hit Node's 300-second limit and
+    show "terminated". If the connection still drops, Moltro retries up to 2 times.
+  - Local models often write broken tool calls, so Moltro repairs them: fenced JSON,
+    double-encoded JSON, single quotes, trailing commas, Python True/False/None,
+    tool calls written as plain text, and Qwen's <function=...> XML style.
+
+
+4. WHAT THE MODEL IS TOLD (system prompt, rebuilt every message)
+----------------------------------------------------------------
+  - It is the coding agent of the Moltro harness, which model it is, and which
+    provider serves it.
+  - TODAY'S DATE, plus a warning that its training data is older, so it should search
+    with the current year and trust recent sources.
+  - Working directory, platform.
+  - How to use its tools, the list of skills, connected MCP servers, MOLTRO.md notes.
+  - NOT the mode or effort level: those go in a [bracketed note] at the start of the user's message
+    whenever they change (high effort adds a one-line "write your Plan: first" reminder each message).
+
+CACHE RULE (important for speed): the server reuses its cache of everything that is byte-identical
+to the previous request. So the system prompt and tool list must not change mid-chat; anything that
+changes goes at the END (in the newest user message). Moltro also sends the model's thinking back
+with each assistant message (Ollama), and keeps the thinking level steady within a turn for models
+whose switch sits at the top of the prompt (Gemma 4, Qwen3.8, Inkling). Measured: ~99% of each prompt reused
+from cache with groot. /stats ("also" line) shows the reuse percentage.
+NO CACHE (LM Studio MLX, e.g. Inkling, Nemotron): LM Studio's MLX engine can't store these models' caches (its log says
+"[save_safetensors] Metadata must be a dictionary with string keys and values", and restore reports cached_tokens=0), so
+every step re-reads the whole chat (~110s at 28k tokens for Inkling). Moltro can't fix that, so for LM Studio models that
+don't report cache hits agent.slim() sends a slimmer copy: only the newest tool screenshots, and long arguments of older
+tool calls (file bodies, bash heredocs) cut to their first line. The saved chat keeps everything; Ollama is never slimmed.
+Inkling's last benchmark chat: 14.5k text tokens + 6 screenshots → 6.8k + 1.
+
+SAMPLING: models that ship their own settings (Ollama library models) are left alone. Models without
+them (e.g. a raw GGUF like groot) get the family's recommended temperature/top_p (Qwen thinking 0.6/0.95,
+non-thinking 0.7/0.8, Qwen-Coder 0.7/0.8, Gemma 1.0/0.95). Ollama's /v1 endpoint drops top_k/min_p.
+
+LEAN PROFILE: models of 14B or less, or loaded with 16k context or less, get fewer tools (read, write,
+edit, edit_lines, list, grep, bash, processes, update_plan, web_fetch, ask_user), a shorter system
+prompt and 250-line read windows. Shown as [lean] in the top bar. Once a message mentions a web page,
+game, image, browser, search etc., the full tool set comes back for the rest of the session.
+
+LM STUDIO CONTEXT: Moltro loads LM Studio models with a 128k context (or the model's max if smaller),
+falling back to 32k if that load fails. Before the first send it checks whether the model is loaded,
+so LM Studio doesn't load it on its own with its tiny default. If a model is already loaded with under 16k, Moltro reloads it bigger (its prompt
+and tools alone are ~4k tokens). LM Studio reports some errors INSIDE a 200 stream ("event: error");
+Moltro shows those instead of an empty reply.
+
+
+5. TOOLS THE MODEL HAS
+----------------------
+  read_file        read a file with line numbers. Always ends with <EOF>, or with the offset to
+                   continue from, so the model never mistakes a cut-off file for the whole thing.
+  write_file       create or overwrite a file. Overwriting needs a fresh read first (see guard below).
+  edit_file        replace text in a file. FORGIVING: if old_string doesn't match
+                   exactly, Moltro retries ignoring whitespace/indentation and
+                   re-indents the new text; if still no match it shows the closest
+                   text in the file with its line numbers.
+  edit_lines       replace / insert / delete lines BY LINE NUMBER (from read_file). Several edits
+                   in one call, applied bottom-up so the numbers don't shift. Great for small
+                   models that can't copy old text back exactly. Returns the new line numbers.
+  list_files       recursive listing (skips .git, node_modules)
+  grep             regex search
+  bash             shell commands (2-minute limit; background: true for servers)
+  processes        read output of / stop background commands
+  web_search       only when a Tavily or Ollama web-search key is set (/websearch)
+  web_fetch        read a web page
+  screenshot_page  screenshot a URL or local HTML file
+  playtest         use a page like a person: keys (including holding), clicks, typing,
+                   drag, scroll, eval JavaScript; returns screenshots and console errors
+  generate         image / speech / sound / music / video / 3D / remove background,
+                   using the user's own local generators (only when available)
+  delegate         send read-only helper agents with fresh context; several run at once
+  save_skill       create or edit a skill (shows up in @ right away)
+  open_in_browser  open a URL or file in the user's browser
+  update_plan      a step-by-step plan for tasks with 3+ steps
+  ask_user         1-4 multiple-choice questions when a request is vague; the user picks answers with
+                   the arrow keys (space for multi-select, "Type my own answer…" is a text field: highlight it and just type, ⏎ answers; esc skips)
+  + any tools from connected MCP servers (named after the server)
+
+Stale-file guard: Moltro remembers each file's version when the model reads or writes it.
+write_file (on an existing file) and edit_lines are refused if the model never read the file,
+or if it changed since (the user, a command or another tool edited it).
+
+Automatic extras: after a file changes, Moltro checks its syntax (and TypeScript
+types). If an edit breaks a file that was fine before, the edit is ROLLED BACK and the model gets
+the error, what the file would have looked like, and the original (new files are kept and reported).
+Changed web pages get auto play-tested; at high effort the model sees its own diff before finishing.
+
+Trimming: once the chat passes 60% of the context (or 40k tokens), tool outputs older than the last 8
+are replaced in ONE batch by a one-line stub ("[Old output of read_file x.js (300 lines) cleared…]").
+The rolling summary at 85% is the last resort.
+
+Completion gate (medium and high effort, when files changed): before Moltro accepts "done" it checks
+that the plan has no open steps, every changed file passes its check, no rolled-back edit was left
+undone, and the project's own tests pass (npm test when package.json has a real test script, or
+pytest). Problems go back to the model, at most twice per message.
+
+
+6. MODES (shift+tab cycles)
+---------------------------
+  auto-edit  edits files freely; MCP actions need approval. Shell commands are rated first by
+             a command reviewer: obvious read-only ones (ls, cat, git status…) and commands
+             the model rates "low" risk run without asking (marked "auto-approved, low risk");
+             risky ones (rm -rf, sudo, git push, curl | sh…) and anything unclear ask the user,
+             with the reason shown. Turn the reviewer off with "reviewCommands": false in
+             ~/.moltro/config.json.
+  plan       read-only: investigate and present a plan
+  ask        every edit, command and MCP action needs approval
+
+
+7. EFFORT (/effort)
+-------------------
+  low     SPEED over reliability. Thinking is turned off (reasoning_effort "none"),
+          minimal tool calls, short answers,
+          no automatic follow-up checks. The user wants quick answers here.
+  medium  runs what it changed when cheap. When a turn changed files, the completion gate runs real
+          checks (tests, file checks, open plan steps) instead of asking the model to check itself
+          (research: "verify your work" prompts alone don't help; executed checks do).
+  high    careful senior-engineer mode: reproduce bugs, test after every change,
+          play-test UIs, think through edge cases. PLANNER STEP: the model first writes "Plan:" and a
+          numbered list (thinking hard), then carries it out. If a reviewer model is set
+          (/speculative-decoding), the reviewer checks the plan before any code is written. The final
+          check includes its diff, an automatic play-test of changed pages, and the completion gate.
+  (vision) a model that can't see images gets screenshots described by a vision model.
+
+
+8. SLASH COMMANDS
+-----------------
+  /model /effort /temp /max-tokens /mode /gallery /websearch /skills /mcp /sessions /rename /compact /handoff /rewind /speculative-decoding
+  /stats /clear /delete /unload /help /exit
+  /sessions  load, rename or delete past chats. Loading one switches back to the model
+             (and provider) that chat last used, if it is still available, shows it in the top
+             bar right away and loads it into memory immediately (LM Studio too).
+  /gallery   a live web page of everything Moltro made this session
+  /compact   summarizes the chat to free up context. Long chats are summarized in pieces that
+             fit the model's context window (a rolling summary), so small-context models work too.
+             While it runs, the status line shows "Compacting" with a progress bar and percent
+             (an estimate: the wait for the first word, then words written vs a typical summary).
+  /clear     saves this conversation and starts fresh
+  /delete    DELETES this conversation (not saved) and starts fresh
+  /speculative-decoding  pick a REVIEWER model (picker: "off" at the top, then every local model;
+             also /speculative-decoding <model> or off). Despite the name this is draft-and-review,
+             not token-level speculative decoding: when the main model (the drafter) finishes a turn
+             that changed files, the reviewer gets the request, the diff and the test results (NOT the drafter's
+             own summary: reviewers get fooled by confident claims),
+             and answers APPROVED or a numbered list of problems. Problems go back to the drafter to
+             fix; up to 3 review rounds per message. Runs at every effort level. Shown in the top bar
+             as "⇄ <reviewer>". Stored as "reviewer": {id, provider} in config.json. Suggested pair on
+             this Mac: groot:19b-a3b drafts (fast MoE), qwen3.8:27b-mlx reviews (dense, smarter).
+  /rewind    (or esc esc on an empty box) go back to before a message: pick it, then "restore code
+             and chat", "chat only" or "code only". Files Moltro's tools changed are put back (new ones
+             deleted); the message goes back in the box to edit. Shell-command changes aren't tracked.
+             Checkpoints (with file originals) are saved in the session file.
+  /handoff [next prompt]  instead of compacting: the model writes a starter message for a FRESH chat
+             (goal, decisions, state, next steps, "Files:" list) plus a suggested name for the chat being left.
+             A picker offers that name, "Type my own name…" or keeping the old one (esc keeps it). Then Moltro
+             saves this chat and opens the fresh one in a NEW terminal window (Terminal, or iTerm when run
+             there; same folder and model), so the old window stays on the old chat. With a next prompt, the
+             draft (plus "What I want now: <prompt>" if the model left it out) is sent there right away;
+             without one it waits in the box to edit. The new window gets it through a 0600 temp file passed
+             as --handoff <file>, read and deleted at startup. If no window can open (not a Mac, or osascript
+             fails), it falls back to switching this window to the fresh chat. Summaries of summaries drift;
+             this doesn't.
+  /unload    frees the model from memory (Ollama keep_alive 0 / LM Studio's unload API).
+             The next message loads it again automatically.
+             The dot left of the model name in the top bar: green = loaded, tan = loading,
+             red = unloaded (also after an idle timeout). It's checked every 3 seconds.
+  /stats     speed, tokens, tools, models, busiest days. Left/right arrows switch between
+             This session / This week / This month / All time; up/down scroll.
+             This session: speed-over-the-session graph and context-usage graph.
+             Week, month, all time: highlight tiles (busiest day, fastest day, active days,
+             average day, streak). Week lists each day Monday-Sunday with a usage bar, time
+             worked, messages, tokens and tools (★ = busiest). Month and all time show a
+             calendar shaded by usage, usage by weekday, and the top 5 days.
+             A day's "usage" = time worked (messages break ties). Days are local calendar days.
+
+
+9. SKILLS
+---------
+A skill is a markdown file with a one-line description and numbered steps. The user
+runs one by typing @name (the @ menu filters as you type; arrows + tab/enter pick).
+Three places, later wins on the same name:
+  1. built-in   moltro/skills/            (ships with Moltro, can't be deleted)
+  2. global     ~/.moltro/skills/
+  3. project    <project>/.moltro/skills/
+The model can write skills itself with save_skill from a plain description. Editing a
+built-in saves the user's own global copy, which replaces it.
+
+Built-in skills: review, fix, test, explain, playtest, polish, research, simplify,
+commit (never pushes), readme.
+
+File format:
+  ---
+  description: one line shown in the @ menu
+  ---
+  1. first step
+  2. ...
+
+
+10. KEYS
+--------
+  enter send · shift+tab mode · tab complete command · esc / ctrl+c stop the model
+  (ctrl+c on an empty box quits) · ctrl+v paste an image · drag an image file in to
+  attach it · @ skills · / commands. ⌥⏎ (option+enter) or ctrl+j adds a new line.
+  !command runs a shell command yourself in the project folder (no model, no approval); the
+  output shows in the chat and is added to the conversation so the model sees it next turn.
+
+LAYOUT: the top bar shows the model (dot: loaded/loading/unloaded), [lean], the reviewer and
+the chat name on the left; the project folder and git branch on the right (read from .git/HEAD).
+The right rail: Phyelles, activity or plan, context, MEMORY, LOADED, speed. Memory is a bar of
+unified memory (█ models, ▓ apps, ░ free) split like Activity Monitor (used = app memory + wired
++ compressed; apps = every process except LM Studio/Ollama; models = the rest), polled every 3s.
+LOADED lists every model in LM Studio and Ollama with the memory it really uses (Ollama reports it; for LM Studio
+it's the footprint of the worker process running the model, from top every 15s, paired biggest-to-biggest with the
+model files; falls back to the file size). Click one to unload it: the first
+click turns it red ("click again to confirm"), a second click within 5s unloads. While Moltro is
+working, its model (and the reviewer) shows "◐ in use" and ignores clicks.
+Capability tags ([images] [tools] [thinking]) are only in /model. The / menu and /help group
+commands under MODEL, CHAT, TOOLS, INFO. /help is a panel (esc closes) with a KEYS table.
+/model groups models under Ollama and LM Studio. Each row: ● if loaded, your measured speed
+(median tok/s of the last 30 replies, from stats.jsonl), max context, capabilities. Duplicate
+Ollama names for the same file (same digest) and LM Studio models with no context length
+(speech models) are hidden.
+Text width counts emoji and East Asian characters as 2 columns (cw/width/fit), so they don't push the
+side panel out of line. Your messages show in tan, like the ❯. Markdown tables are drawn as boxed
+tables. "✻ thought for Ns" expands with ctrl+o or a click. Anything clickable (a link, "thought for"/open thinking, a model in the rail's loaded list) gets a faint background while the mouse is over it (any-motion mouse reports, ?1003). /rename with no name asks the current model for a 3-5 word name from the chat so far (first message + the last 6), as soon as it isn't busy (maybeRename, checked at turn end and every second); /rename <name> sets your own. The top bar's model name opens /model, and the footer is clickable too (barHit): a mode switches to it (the narrow one-mode form cycles like ⇧⇥), "effort …" opens /effort. Menus: /model and /speculative-decoding shade each tok/s red (slow) → green (fastest you have), say "not tried" for unmeasured models and mark the one in use "← now". /sessions groups chats by Today / Yesterday / Earlier this week / Older and shows the highlighted chat's first message and model above the list. /skills groups This project / Yours / Built in. "Allow this?" tints Yes green, don't-ask-again yellow, No red. A list hint too long for the window ends in "…". dropRow() removes a deleted row and any section title left empty. /effort is a Faster↔Smarter slider (←→). /temp is a Strict↔Unpredictable temperature slider (0.0–1.0, 0.0 = always the most likely word, red→green, ▲ = the model's recommended value; a = auto; saved as cfg.temperature, null = auto). /mode is a grid of what each mode allows (Look at files / Change files / Run commands × the 4 modes, green→red, ←→ picks a column; falls back to the plain list when the window is too narrow). /max-tokens is a Shorter↔Longer slider for the longest reply (2K–64K, cfg.maxTokens, null = auto: 16K for Inkling, whose model card says to limit output tokens because it can loop while reasoning, 32K for others); a reply that hits it is cut off and asked to continue in smaller pieces.
+Questions (ask_user): one tab per question (the model's 1-2 word header) plus a Submit tab with all
+answers and Submit/Cancel; ←→ switches tabs, space toggles [✓] on multi-choice questions.
+After a good turn, one background request suggests your next message; it shows dim in the empty box
+and ← → or tab takes it. /btw <question> answers beside the work in a tan box: same messages and
+tools (so the cache covers it), not added to the conversation, nothing stops.
+Big tasks: the prompt asks the model to plan first and ask "Does this plan look good?"; at low and
+medium effort a reply with a numbered plan and that question ends the turn even if it also called
+tools, so you get to answer.
+After a task that used tools or took 10s+, a line like "✓ done in 9s · 2 tools · notes.md +6 ·
+73 tok/s" (✗ when stopped or failed). Tasks over 30s ring the bell and show a macOS
+notification when done, and when they need approval or ask a question.
+  Drag with the mouse over the chat to highlight text; letting go copies it to the clipboard
+  (pbcopy on macOS, OSC 52 elsewhere) and the footer shows "✓ copied N characters". Moltro
+  draws the selection itself because mouse reporting (for wheel scrolling) turns off the
+  terminal's own selection. Any key or scroll clears the highlight.
+  Typing while the model works QUEUES the message (shown with a ⧗). The model reads it
+  at its next step and adjusts; nothing interrupts its current thinking.
+
+
+11. NOTES FOR AIs CHANGING THIS CODE
+------------------------------------
+  - Keep it zero-dependency. Use Node built-ins only.
+  - The style is compact: small functions, few files. Don't add frameworks.
+  - Run `node check.js` after changes; it must print "tools ok".
+  - Test UI changes in a real pseudo-terminal, and use a throwaway HOME so you don't
+    touch the user's real sessions, skills or stats.
+  - Never print or move the API keys in ~/.moltro/config.json.
+  - The harness is "Moltro", the mascot is "Phyelles". Don't reintroduce the name
+    "Bionic" (except the migration code that moves old ~/.bionic data).
+
+LOOPS: small models sometimes get stuck repeating the same text (Inkling once wrote 3 CSS lines 530 times
+over 90 minutes). While a reply streams, Moltro checks the tool call being written, the answer and the
+thinking every ~800 characters (repeating() in agent.js): 3000+ characters made of 8+ copies of one chunk
+is a loop. It closes the stream (the server stops), drops a cut-off tool call, shows "⟳ … got stuck in a
+loop …", and tells the model what it repeated and to write the file in parts (under ~300 lines per
+write_file, then edit_file). Twice per message; a third loop ends the task. The system prompt also says to
+keep each write_file under ~400 lines. Tested on the real Inkling loop (caught at 7.2k of 166k characters)
+and on Moltro's own source files (no false alarms).
+
+QUEUED MESSAGES: typing while Moltro works queues the message (muted tan, "⧗"). ↑ on an empty box takes the
+last queued one back into the box to edit; ⏎ queues it again.
+LINKS: a plain click on a URL in the chat opens it in the default browser. /websearch with no key shows
+https://app.tavily.com and https://ollama.com/settings/keys.
+
+GALLERY (/gallery): a local page (127.0.0.1, random port) with everything Moltro has made, built from every
+saved chat's media plus this one, newest first. A dropdown picks This session / Today / Past 7 days / All
+time (remembered by the browser); "include screenshots" adds playtest and page screenshots (hidden by default;
+"made" = served by Studio). Clicking an image enlarges it on the page (← → flip, esc or click closes). Delete
+(on hover, with a confirm) hides the item for good (~/.moltro/gallery-hidden.json) and moves the file to the
+Trash through Finder (Moltro's own temp screenshots are just removed). Deletes need a per-run token that only
+the page has. Files are served by id from the listing only, with Range support so videos seek. The gallery
+opens by itself once, on the first generated thing (not on screenshots).
+
+COMMAND OUTPUT IS PLAIN TEXT: cleanTerm() in agent.js runs on bash output, background-process logs, MCP text and
+!command output. Progress bars (ollama pull, npm, pip, wget) send control codes ("go to column 1", "erase line",
+cursor show/hide, \r); shown raw they jumped Moltro's cursor to the left edge and left pieces of old frames (and of
+Phyelles) on screen. Now "go to column 1" counts as \r, a line redrawn with \r keeps only its last state, and every
+other control code is dropped (the model also stops reading every spinner frame). ctrl+L redraws the whole screen.
+
+RENAME BY ASKING: the rename_chat tool ("could you rename this chat to something that makes more sense?"). The
+model picks a 2-6 word title itself if none is given; the top bar and /sessions update and the chat says
+"Renamed to …". Same as /rename <name>.
+
+FULL ACCESS (mode "full", red in the footer; shift+tab cycles auto-edit → full → plan → ask): every shell command,
+file edit and MCP action runs without asking and without the per-command risk check (no extra model call). Only a
+command matching CATASTROPHIC (rm -rf of /, ~, $HOME, /Users or /System; diskutil erase; mkfs; dd to a disk) still asks.
+TERMINAL ON THE MAC: the system prompt has a Machine line (macOS version, chip, memory, shell, home folder, which CLIs
+are installed, read once at startup) and says it's the user's real Mac, not a sandbox. It tells the model to do things
+itself (brew/npm/pip installs, open, osascript, pbcopy, mdfind, screencapture, say, defaults, sips). Shell commands get
+no input (stdin closed), so prompts fail at once instead of hanging; use -y flags. A command starting with sudo runs
+through macOS's password dialog (osascript "with administrator privileges"); the model never sees the password, and a
+cancelled dialog is reported as such. Foreground commands are killed after 10 minutes (was 2) with a clear STOPPED
+message; longer jobs use background: true.
+
+MODE NAMES (what the user sees; config keeps the old keys): Read-only (plan) → Ask first (ask) → Edit freely
+(auto-edit, the default) → Full access (full, red). Shift+tab cycles in that order and flashes what the new mode does.
+/mode opens a picker with one-line descriptions; /mode <name> accepts the new names, their start ("/mode read"),
+or the old keys. In the / menu an exact match comes first, so "/mode ⏎" runs /mode, not /model.
+
+/STATS LAYOUT (redesigned): tabs Session · This week · This month · All time (←→). Top: a headline tile row (messages,
+tokens, time working, real speed, chats or tool calls); on week/month each shows ▲▼ vs the same point of the last week or
+month (fair comparison: same elapsed time). Then sections with bold names and a rule: ACTIVITY (week: a bar row per day
+with time, messages, tokens, top model, ★ busiest; month/all: calendar heat-map beside busiest-weekday bars), then a
+highlight tile row (busiest day, fastest day, days active, streak). SPEED: writing speed per reply (session) or per day,
+then writing vs real bars and the share of time waiting for the prompt. CONTEXT (session only). MODELS: a table per model
+(replies, tokens, writing, real, wait), ★ = fastest by real speed; names drop hf.co/ and the publisher. TOOLS: top 8 with
+bars, "N calls · X% worked", failures in red (the command safety check "review" isn't counted). Narrow windows: tiles
+balance into even rows, the tokens column and the key hint drop out, long lines wrap.
+
+
+REWRITE LOOPS AND LEAKED MARKUP
+A model can loop without repeating text: it rewrites the same file again and again, each time breaking it the same way.
+Moltro counts full write_file calls per file in one message: at 4 it tells the model to stop rewriting and fix the broken
+part with edit_file; at 6 it stops the task and says so. A write whose content holds the model's own tool-call wrapper
+(<tool_call> followed by <function=…> or {"name":…}) is refused, nothing is saved, and the model is told its notes got
+into the file. Seen with Nemotron 3.5 Bolt (74B squeezed into 24 GB) writing a 1,500-line photo editor.
+
+WHY LOCAL MODELS LOOP (root causes found 2026-11-29)
+1. The thinking cap. LM Studio's llama.cpp cuts thinking at a token limit (about 8k for Nemotron) and injects "I have to answer
+   now." mid-sentence. Nemotron drafted whole files in its thinking, got cut off mid-draft, then kept "thinking" inside the
+   write_file call: notes, </think> and a second tool call ended up in the file. Fix: the system prompt says plan briefly and
+   never draft files in thinking. (A per-request "thinking_budget_tokens" works through LM Studio if we ever need to set it.)
+2. Sampling. Moltro sent LM Studio models no sampling at all, so they ran on LM Studio's generic defaults instead of the
+   maker's (Nemotron and Inkling: temperature 1.0, top_p 0.95; Qwen3.6: 0.6 / 0.95 / top_k 20). Colder than trained = loops.
+   sampling() now covers LM Studio and those families; Ollama models that ship their own settings keep them.
+3. Copying from memory. A model rewrites a file by copying its old broken version out of the chat history. Refused writes are
+   dropped from history at once; trimOld also clears old full-file writes, not just old tool output.
+4. Heavy compression. Nemotron 3.5 Bolt 74B in 22 GB is ~2.4 bits per weight. Below ~4 bits, repetition and format slips go
+   up a lot. The harness can't fix this; prefer 4-bit+ models for long files.
+
+SAFETY FIXES (2026-11-30 code review):
+- "Allow this?" is answered only from an empty input box, and not in its first 0.4s: typed or pasted text goes to the box
+  (⏎ then queues it), so a stray "a" or ⏎ can't approve. esc = no, ctrl+c = no and stop.
+- "Don't ask again" (this.always[kind]) stores the mode it was given in; switching modes asks again.
+- Edits outside the project folder or inside .git ask even in Edit freely (git config can make git run programs).
+- esc stops the rest of a reply's tool calls too: each gets "Not run: the user stopped Moltro" as its result.
+- A file's original is recorded only once the edit is allowed, so a denied edit doesn't trigger the test gate.
+- "" counts as a value for new_string / content / text (delete text, empty file, remove lines).
+- delegate helpers keep their own brief (refreshPrompt skips sub-agents).
+- SAFE_CMD leaves out --output, --pre, --ext-diff, --textconv, --follow, tail -f and git branch <name>; CATASTROPHIC
+  also catches $HOME/*, ${HOME} and /Users/<name>/*.
+- Top bar / footer clicks are ignored while a menu, a question or "Allow this?" is up. Menus and the / list never push the
+  input box off a short window. SIGHUP/SIGTERM run quit() (save, stop helpers and voice, restore the terminal).
+- Round 2: /clear and /delete stop a run and wait for it to end (whenIdle) before wiping, so nothing leaks into the new chat;
+  a !command sets shellRun, which blocks sending, /clear, /delete, loading or deleting the open chat until it ends.
+  /delete, /clear and /exit only run when typed in full (/d foo used to delete the chat). Stopping Moltro closes the
+  model's questions (ask_user resolves null). Mouse columns go through idxAt() so hover/click/select/copy are right after
+  wide characters; the input box lays out by screen width and backspace/arrows step over whole emoji. The line cache
+  key includes the text's end and color; /stats is added up at most once a second; live thinking wraps only its last 4k
+  chars; a chat file deleted elsewhere gets a note instead of a crash. Agent: open_in_browser only opens web/media/text
+  files; text-written tool calls need real arguments and an exact tool name; the system prompt is rebuilt only for a new
+  chat, a new day or a widened tool set (a skill saved mid-chat appears in the next chat); the mode/effort note is resent
+  after rewind or /compact; a chat-only rewind hands later files' originals to the message before; MCP output is decoded
+  as UTF-8 across chunks. Not changed: the command reviewer still asks the main model (on a one-slot server that can cost
+  the next step a re-read); giving it the chat as a cache-friendly prefix risks it answering with a tool call.
+- Memory rail sizes: Ollama's /api/ps can be far off (2.9 GB for a 74B IQ2 nemotron whose process holds 28 GB), so each
+  Ollama model is measured by its own runner process (matched by the --model weights file that /api/show's FROM names),
+  like LM Studio's workers, with top's MEM (GPU memory included). The voice model's llama-server is measured the same
+  way, so one started by another window no longer shows 0 GB. Measured every 15s, or as soon as a new model loads.
+- MEDIA JOBS: generate runs as a background job (agent.mediaJob) unless the model passes wait: true. The tool returns at
+  once ("job N"), a bar per job sits above the input box (icon, prompt, progress %, stage, time; stays 6s after it ends),
+  and the chat stays usable. When it finishes, the result lands in the chat with its preview, and the model is told the
+  path with the next message (or at the next step of a running task) via jobNews(). esc doesn't stop a job; esc while the
+  model waits for one turns it into a background job. The memory rail lists Studio's generator processes (ComfyUI,
+  Chatterbox speech, MOSS sound effects, LTX video, ACE-Step music, TRELLIS 3D) with ▣ once one holds 1 GB or more,
+  counts them as models (not apps), and doesn't offer to unload them.
+- Cancel a media job: click its bar (first click asks "click again to cancel", a second within 4s cancels). Images really
+  stop: ComfyUI's /queue delete + /interrupt with that prompt_id (only that job). Studio's hub (speech, sound, music,
+  video, 3D) has no cancel, so Moltro stops watching and says it may still finish in the gallery.
+- Studio deletes a picture its gemma4 check judges to show nudity/sexual content (screen_image, unless allow_adult);
+  Moltro now says so plainly instead of "1 picture(s) were not shown and were deleted".
+- ENERGY: agent.js startPowerLog() reads the battery controller every 3s (ioreg AppleSmartBattery, no sudo). Its numbers
+  update in batches every 20-60s; AccumulatedSystemLoad / SystemLoadAccumulatorCount between batches = that stretch's
+  average whole-Mac draw. energyFor(t0, t1) = overlap of a reply with those stretches (the tail after the last batch at the
+  latest draw). Each reply records wh, w, bat (full-charge Wh = FullChargeCapacity mAh × Voltage), plug. The task summary
+  line adds "· 0.4 Wh (0.5% of battery)". /stats ENERGY: last reply, the scope's total, average draw, and per model:
+  avg draw, Wh per reply, tokens per Wh (★ best), replies per full charge. Whole Mac, not just the model.
+- /vision-model: the model that looks at pictures for a chat model that can't see (cfg.visionModel = { id, provider },
+  "none", or unset = auto: a loaded model that can see, else the smallest). It describes tool screenshots (letModelSee)
+  and pictures you attach (run() → describe(), shown as "<model> (looking at your picture)"); the text-only model gets the
+  description instead of the image. "none": no descriptions; attaching a picture to a model that can't see is refused with
+  a pointer to /vision-model. A picture sent while Moltro is busy waits (it has to be described first).
+  /vision-model none · auto · <name>. Studio's own picture check (SCREEN_MODEL in studio.py) is separate.
+- SAMPLING DEFAULTS for any model: your /temp first; then an Ollama Modelfile's own parameters (sent as nothing, Ollama
+  applies them); then the model's own file: GGUF general.sampling.* (Ollama: /api/show model_info; LM Studio: read from the
+  .gguf header by ggufSampling) or generation_config.json in an MLX/safetensors folder (LM Studio's folder is found under
+  ~/.lmstudio/models by matching the model name's words); then Moltro's built-in list, which also fills values the file
+  lacks (Inkling's file has only temperature). Exception: a thinking Qwen at low effort uses Qwen's thinking-off numbers.
+  /temp's ▲ says where its number came from (Modelfile · model's own · Moltro's list). Max tokens isn't in these files.
+- Generators in the rail can be unloaded too (click, then click again): ComfyUI gets POST /free {unload_models, free_memory}
+  (it keeps running, ~0.7 GB, so its row goes); Chatterbox / MOSS / LTX workers are stopped (Studio's hub starts a fresh one,
+  reloading the model, on the next job); ACE-Step's server is stopped with pkill (Studio restarts it on demand). TRELLIS only
+  runs during a 3D job, so it isn't offered. A generator shows "in use" while a Moltro job of its kind runs.
+
+MOLTROMEDIA (bin/moltromedia.js + media.js, command `moltromedia`): a full-screen media studio for the terminal on top of
+Studio (Mission Control, :4500). Its own look: one deep ink-plum background (#15121f), a darker sidebar, and a color per
+tool (image rose, speech teal, sound lime, music violet, video sky, 3D amber) that tints the selected button, header,
+input border and progress bars. Sidebar: Moltro animated on top (idle / thinking while anything is being made / done /
+error; hidden below 38 rows), the "moltro media" wordmark, six tool buttons (click or 1-6 / ctrl+↑↓; Studio tools that
+aren't installed are greyed), and mini progress bars for running jobs. Main: the tool's name and chips (model · prompt
+mode · writer, all clickable), a row of settings fields (click or tab to focus; ←→ change; paths typed or dragged in), a
+feed of cards (prompt, the AI-written prompt in italics, details, progress with ✕ cancel, then the result: an image
+thumbnail, ▶ play for audio via afplay, ▶ watch / open, show in Finder), and the input box. ⇧⇥ in the box: AI prompt
+(the /prompt-model local LLM writes a full prompt first; auto = a loaded model, else groot) vs force prompt (as typed).
+/model: image looks from Mission Control's presets (Quick 7s, Painted, Photo, Juggernaut, Anime, Z-Image, Flux Klein,
+MOSS; only installed ones), video models (only downloaded ones), others have one engine. /comfy opens ComfyUI for every
+image setting. Requests match Mission Control's: images send allow_adult: true (as MC does; without it Studio deletes
+any picture its gemma4 check can't run on). Speech: text + delivery (calm/natural/lively) + optional voice clip to copy
+(uploaded). Video: start/end frames uploaded, empty = from scratch; length, 384/512/720, shape, sound (LTX-2.x only).
+3D: a picture (required), detail 512/1024, steps 8/12. Hub jobs can't be stopped in Studio, so ✕ only stops watching;
+images really stop (ComfyUI /queue delete + /interrupt). Settings, tool and modes persist in ~/.moltro/media.json.
+tui.js holds the screen helpers both apps share (colors, width/fit/wrap/clip, thumbLines).
+- moltromedia menus follow Moltro's: typing / opens a grouped command menu above the box (TOOLS · MAKE · FILES · INFO,
+  ▸ highlight in the tool's color, ↑↓ choose · tab complete · ⏎ run, an exact match first, narrows as you type; click an
+  item to run it). Pickers (/model as "Image look" or "<Tool> model", /prompt-model as "Prompt writer" grouped Ollama /
+  LM Studio with ● loaded, size and "thinks") are bottom-anchored with a title, an aligned hint column, "← now" on the
+  current choice, ── section ── titles the arrows skip, and "↑↓ choose · ⏎ select · esc cancel". /help lists the commands
+  by group and the keys, and scrolls with ↑↓ or the wheel. /mode toggles AI ⇄ force prompt.
+- moltromedia image settings: /model lists the real ComfyUI checkpoints by name (DreamShaper XL Turbo, Juggernaut XL 9,
+  RealVis XL 5, Animagine XL 4, Flux 1 Dev, SDXL base, Z-Image Turbo, Flux 2 Klein, MOSS-Image; unknown ones by file name)
+  — the old Mission Control "looks" are gone. Each model (IMAGE_MODELS in media.js) carries its recommended steps,
+  guidance and sampler/scheduler (not shown). Sliders like Moltro's /effort: /steps 5-25 (Faster ⇄ More detail),
+  /guidance (alias /cfg; CFG = classifier-free guidance) 1-15 (Free ⇄ Follows the prompt), each with ▲ at the model's
+  recommended value; values are kept per model in cfg.imageTune (null = recommended). /seed: Random ⇄ Fixed plus a typed
+  number: fixed = that seed every time (empty = the last picture's seed); random = the typed seed once, then -1 (Studio
+  picks). Cards show the seed Studio actually used. /recommended clears the model's steps/guidance. The header shows just
+  the model and the prompter; the settings row keeps Size and Cut out.
+- moltromedia /size: two linked sliders (openSlider with rows; ↑↓ between them): Shape (Square 1024² · Portrait 832×1216 ·
+  Landscape 1216×832 · Wide 1344×768 · Tall 768×1344 · Custom) and Custom size (dim and skipped unless Shape is Custom):
+  a "type…" slot at the left end (typing from either row jumps there; WxH, 256-2048, rounded to 8) then 512², 768² (the
+  7-second size), 1024², 1280×720, 720×1280, 1536×640, 1536². Size is no longer on the settings row (just Cut out).
+  /sampler: a picker of Euler a, Euler, DPM++ 2M, DPM++ 2M SDE, DPM++ SDE, UniPC (each with its schedule and a plain
+  description; SDE ones run the model twice a step) or "Model's own" (recommended); kept per model, reset by /recommended.
+  The 7-second image: /model DreamShaper XL Turbo, /steps 6, /guidance 1, /sampler Euler a, /size Custom 768×768.
+- moltromedia result buttons: a row of filled pills under each result (half-block caps for round ends): the main action in
+  the tool's color (↗ Open / ▶ Play / ■ Stop / ▶ Watch / ◆ Open), ⌕ Show in Finder, and for pictures # Seed <n> (the seed
+  Studio used; a click copies it). They brighten under the mouse (hoverKey).
+- Prompt writer, tested on real models: thinking is now always switched off (reasoning_effort "none", retried without it
+  if a server refuses) because a Gemma 4 GGUF that Ollama doesn't label as thinking thought for 700+ tokens and returned
+  an empty prompt every time (now 1-2 s). Same fix for Moltro's chat naming and vision descriptions. tidyPrompt() drops
+  repeated tags (hermes3 looped "detailed cafe interior…" for 1,500 words) and caps length (image 90 words, tags 70,
+  sound/music 50, video 140); max_tokens 1000. groot, the Gemma 4 and hermes3 all write usable prompts in ~1-16 s.
+- moltromedia video: of the image settings only the seed applies (the LTX worker takes "seed"; its steps are fixed and its
+  guidance is 1.0 in the worker; size/shape are on the settings row). /seed works on Image and Video, each with its own
+  setting (cfg.seeds[tool]); Studio reports a video's seed in its file entry, so video cards get the # Seed button too.
+- ctrl+v pastes the clipboard's picture (a copied file, a screenshot, "Copy Image") into the focused picture setting
+  (Video Start/End frame, 3D Picture), or from the box into the tool's main one (Start frame, Picture). ⌘V can't: the
+  terminal only pastes text. Image data is saved to ~/.moltro/media-clips (TIFF converted to PNG). The clipboard reader
+  (CLIP_JXA, clipboardImageRaw) now lives in tui.js and Moltro uses it from there.
+- /length (video, sound effects, music): a slider of presets with "custom…" at the far left; typing digits jumps there
+  (your own seconds: video 1-10, sound 1-30, music 10-240). Presets: video 3/5/8/10 (▲5), sound 2/5/10/20 (▲5), music
+  30s/1/2/3 min (▲1 min), each with a plain line about what fits. The settings row's Length is a "cmd" setting: it shows
+  the value, and a click / ⏎ opens /length. Speech has no length (it's as long as the words).
+- Video /size: two rows, Shape (Auto = the start frame's shape · Wide · Tall · Square) and Resolution (384p · 512p ·
+  720p), showing the exact pixels (VIDEO_SIZES, as the LTX worker makes them; it takes no typed size). It replaces the old
+  Size and Shape settings; the row shows "Size 720p wide" and opens /size.
+
+- Music lyrics box: Music has a Lyrics box beside the Song box (above it when the window is under ~115 columns), not a
+  setting. focus -2 = the lyrics box (click it, tab, or /lyrics); ⏎ is a new line there, esc goes back. Its text is
+  settings.music.lyrics and stays after making, for another take. Empty + not instrumental: the /prompt-model writer writes
+  the song (media.js writeSong: STYLE/BPM/LYRICS as labelled text, not JSON, since small models break JSON with newlines;
+  sections follow the length like Studio's _write_song; a looped reply is retried once). AI prompt: its STYLE line is the
+  prompt; force prompt: your words stay the prompt and only the lyrics and bpm are taken. No LLM at all: Studio's own writer.
+  "instrumental / no lyrics / no vocals / without words" in the idea makes that take instrumental. The card shows the
+  written lyrics and "✎ Edit lyrics" puts them in the box. /instrumental toggles it. Tested with groot: 5-11 s a song.
+- The / menu and /help list only the current tool's commands (COMMANDS' 4th item: the tools it works in); the tool's own
+  group is headed "<TOOL> SETTINGS".
+- Keys: readline.emitKeypressEvents needs { escapeCodeTimeout: 50 } (as Moltro has), or a lone Esc waits for the next key
+  and turns it into alt+key.
+- Prompt history: ↑ in an empty prompt box walks back through this tool's earlier prompts (cfg.history[tool], the last 50,
+  kept in media.json between runs); ↓ walks forward and past the newest clears the box. Once you edit a recalled prompt,
+  ↑↓ scroll the feed again (as they do whenever the box has your own text).
+
+- moltromedia 3D: no prompt box. The Picture setting is a box at the bottom ("Click to add a picture" opens the macOS file picker via osascript; drag-in and ctrl+v work too; shows a thumbnail, "✕ remove"), with a "◆ Generate (or press ⏎)" button under it. Typing (a / command) shows inside the box. A dragged-in path is routed when the paste ends (pastes arrive a key at a time).
+- moltromedia: Length is hidden (f.hidden) in sound, music and video; /length sets it. Video Size hidden too (/size). Video Start/End frames are boxes side by side above the prompt (f.box, picBox/boxFrame): click opens the file picker, ✕ remove, hover lights a box and ctrl+v pastes into the hovered box, else the first empty one.
+- Moltro /media: opens moltromedia (next to moltro.js) in a new terminal window, iTerm if Moltro runs in iTerm else Terminal. Shares newWindow(cmd) with /handoff.

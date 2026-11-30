@@ -1,0 +1,323 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Bionic CLI concepts</title>
+<style>
+  :root{--bg:#0c0e13;--fg:#d6dae3;--dim:#6b7385;--mute:#454c5c;--tan:#ebb865;--tanL:#f8d892;--paper:#fbf8ef;--grn:#7ee787;--red:#ff7b72;--blu:#79c0ff;--pur:#d2a8ff;--line:#2a2f3c}
+  body{margin:0;background:#07080b;color:#cfd6e4;font:14px/1.45 -apple-system,system-ui,sans-serif;padding:36px 40px}
+  h1{font:600 22px/1 Menlo,monospace;margin:0 0 6px;color:#fff;letter-spacing:.04em}
+  h1 span{color:var(--tan)}
+  .sub{color:#7b8599;margin:0 0 30px;max-width:900px}
+  .concept{display:flex;gap:28px;margin-bottom:44px;align-items:flex-start}
+  .about{width:250px;flex:none}
+  .about h2{font:600 15px/1.2 Menlo,monospace;color:var(--tan);margin:6px 0 8px}
+  .about p{color:#8f98aa;margin:0 0 10px;font-size:13px}
+  .about .tag{display:inline-block;font:11px Menlo,monospace;color:#cfd6e4;background:#161922;border:1px solid #262b37;border-radius:5px;padding:2px 7px;margin:0 4px 4px 0}
+  .win{background:var(--bg);border:1px solid #232733;border-radius:12px;overflow:hidden;box-shadow:0 20px 60px #0008;width:900px;flex:none}
+  .bar{display:flex;align-items:center;gap:6px;padding:9px 12px;background:#151821;border-bottom:1px solid #232733;font:12px -apple-system,system-ui;color:#6b7385}
+  .bar i{width:11px;height:11px;border-radius:50%;background:#3a3f4d}
+  .bar b{flex:1;text-align:center;font-weight:500;margin-right:50px}
+  .term{padding:14px 18px;font:13px/18px Menlo,monospace;color:var(--fg);white-space:pre}
+  .dim{color:var(--dim)} .mute{color:var(--mute)} .tan{color:var(--tan)} .tanL{color:var(--tanL)} .paper{color:var(--paper)}
+  .grn{color:var(--grn)} .red{color:var(--red)} .blu{color:var(--blu)} .pur{color:var(--pur)} .w{color:#fff} .b{font-weight:700}
+  .addbg{background:#12261a} .delbg{background:#2b1416}
+  .sel{background:#2a2416}
+  canvas{image-rendering:pixelated;display:block}
+  .row{display:flex;align-items:flex-start}
+  .vr{border-left:1px solid var(--line);align-self:stretch}
+  .box{border:1px solid var(--line);border-radius:7px;padding:8px 12px;margin:0 0 0}
+  .slotbtn{background:#161922;color:#8f98aa;border:1px solid #262b37;border-radius:6px;padding:3px 10px;font:12px Menlo,monospace;cursor:pointer}
+  .slotbtn.on{color:var(--tan);border-color:var(--tan)}
+  .cursor{background:var(--tan);color:var(--bg)}
+</style></head><body>
+<h1>BIONIC <span>// CLI concepts</span></h1>
+<p class="sub">Six layouts with the folder as Moltro: two Classic, three Cockpit, one Minimal. Each one is drawn on a real character grid (13px Menlo, 18px lines), so anything shown here can be drawn by an actual terminal. The mascots are live: thinking, error v2 and idle.</p>
+
+<!-- ============ A: CLASSIC ============ -->
+<div class="concept">
+ <div class="about">
+  <h2>A1 · Classic</h2>
+  <p>Closest to Claude Code. A bordered banner opens the session, with Moltro on the left. During work Moltro animates in place, then tool calls stream underneath as ● / ⎿ blocks with inline diffs.</p>
+  <p>Input is a rounded box, and a one-line status bar sits under it.</p>
+  <span class="tag">familiar</span><span class="tag">scrolls naturally</span><span class="tag">easy to build</span>
+ </div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
+ <div class="term"><div class="box row" style="border-color:var(--tan)"><canvas data-anim="thinking" data-intro="1"></canvas><span>   <span class="w b">BIONIC</span> <span class="dim">v0.1</span>
+   <span class="tanL">Moltro</span> <span class="dim">is reading…</span>
+
+   <span class="dim">model  </span> qwen3-coder:30b <span class="mute">· ollama</span>
+   <span class="dim">context</span> 32k <span class="mute">·</span> <span class="dim">effort</span> medium
+   <span class="dim">cwd    </span> ~/Desktop/Dead Reckoning
+
+   <span class="mute">/help  /model  /compact  /effort  /clear</span>
+
+
+</span></div>
+<span class="tan b">❯</span> <span class="w">add a pause menu and wire it to Esc</span>
+
+<span class="tan">●</span> <span class="w b">Read</span><span class="dim">(src/game.js)</span>
+  <span class="dim">⎿  412 lines</span>
+<span class="tan">●</span> <span class="w b">Edit</span><span class="dim">(src/game.js)</span>
+  <span class="dim">⎿  </span><span class="grn">+6</span> <span class="red">-1</span>
+     <span class="mute">118</span>   function onKey(e){
+     <span class="mute">119</span> <span class="delbg"><span class="red">-</span>   if (e.key === "p") paused = !paused;           </span>
+     <span class="mute">119</span> <span class="addbg"><span class="grn">+</span>   if (e.key === "Escape") return togglePause();  </span>
+     <span class="mute">120</span>     player.handle(e);
+
+<span class="tan">⠹</span> <span class="tanL">Moltro is reading src/ui/menu.js</span> <span class="dim">· 14s · 1.9k tok · 41 tok/s · esc to stop</span>
+
+<div class="box"><span class="tan">❯</span> <span class="cursor"> </span></div>  <span class="dim">qwen3-coder:30b</span> <span class="mute">·</span> <span class="dim">ctx</span> <span class="tan">████</span><span class="mute">░░░░░░</span> <span class="dim">38%</span> <span class="mute">·</span> <span class="dim">effort medium</span> <span class="mute">·</span> <span class="grn">auto-edit on</span>             <span class="mute">? shortcuts</span></div></div>
+</div>
+
+<!-- ============ A2: CLASSIC, REARRANGED ============ -->
+<div class="concept">
+ <div class="about">
+  <h2>A2 · Classic, wide banner</h2>
+  <p>The banner turns into a wide strip: Moltro, the session info, then a column of tips. Both apps show a status dot (Ollama, LM Studio).</p>
+  <p>Work collapses into one "used 5 tools" line under a plan checklist, so the answer stays the focus. Speed and context move into the input area.</p>
+  <p>Shown in the <b>done</b> state: the page files back in, then the happy hop.</p>
+  <span class="tag">plan checklist</span><span class="tag">collapsed tools</span><span class="tag">less noise</span>
+ </div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
+ <div class="term"><div class="box row" style="border-color:var(--tan);gap:6px"><canvas data-anim="done" data-intro="1"></canvas><span>   <span class="w b">BIONIC</span> <span class="dim">v0.1</span>
+   <span class="tanL">Moltro</span> <span class="grn">finished ✓</span>
+
+   <span class="dim">ollama   </span> <span class="grn">●</span> qwen3-coder:30b
+   <span class="dim">lm studio</span> <span class="grn">●</span> <span class="dim">deepseek-r1:14b</span>
+   <span class="dim">session  </span> #14 <span class="mute">·</span> 9 turns
+   <span class="dim">folder   </span> Dead Reckoning
+</span><div class="vr" style="margin:0 14px"></div><span><span class="dim">tips</span>
+
+<span class="tanL">@file   </span> <span class="dim">attach a file</span>
+<span class="tanL">!cmd    </span> <span class="dim">run a shell command</span>
+<span class="tanL">⇧tab    </span> <span class="dim">cycle edit mode</span>
+<span class="tanL">/compact</span> <span class="dim">when ctx > 70%</span>
+<span class="tanL">/effort </span> <span class="dim">think harder</span>
+</span></div>
+<span class="tan b">❯</span> <span class="w">add a pause menu and wire it to Esc</span>
+
+  <span class="w b">Plan</span> <span class="grn">3/3</span>
+   <span class="grn">✓</span> <span class="dim">read the game loop and key handler</span>
+   <span class="grn">✓</span> <span class="dim">build a pause overlay in menu.js</span>
+   <span class="grn">✓</span> <span class="dim">bind Esc to togglePause() and freeze the loop</span>
+
+  <span class="tan">▸</span> <span class="dim">Moltro used 5 tools · 42s · 3.4k tok</span>  <span class="mute">ctrl+o to expand</span>
+
+<span class="grn">●</span> <span class="w">Added a pause menu. Esc toggles it, the game loop freezes while it's</span>
+  <span class="w">open, and it has Resume / Settings / Quit. Tests pass</span> <span class="grn">(12/12)</span><span class="w">.</span>
+
+  <span class="dim">3 files</span>  <span class="grn">+48</span> <span class="red">-1</span>   <span class="blu">src/game.js</span> <span class="mute">·</span> <span class="blu">src/ui/menu.js</span> <span class="mute">·</span> <span class="blu">src/ui/pause.css</span>
+
+<div class="box" style="display:flex;justify-content:space-between"><span><span class="tan">❯</span> <span class="cursor"> </span></span><span class="mute">⏎ send · ⇧⏎ newline</span></div>  <span class="grn">◉ auto-edit</span>  <span class="mute">○ plan  ○ ask</span>                       <span class="dim">ctx</span> <span class="tan">████</span><span class="mute">░░░░░░</span> <span class="dim">41% · 38 tok/s · local, free</span></div></div>
+</div>
+
+<!-- ============ B: COCKPIT ============ -->
+<div class="concept">
+ <div class="about">
+  <h2>B1 · Cockpit</h2>
+  <p>A fixed left rail keeps Moltro on screen all the time, along with live stats: state, context gauge, speed and files touched. The chat scrolls on the right.</p>
+  <p>Shown in the error state: the shredder plays while the failing tool call is in red.</p>
+  <span class="tag">always-on mascot</span><span class="tag">dashboard feel</span><span class="tag">needs 100+ cols</span>
+ </div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
+ <div class="term" style="padding:0"><div class="row"><div style="padding:14px 16px 14px 18px"><canvas data-anim="error"></canvas>
+<span class="w b">MOLTRO</span>  <span class="red">● error</span>
+<span class="dim">bash exited 1</span>
+
+<span class="mute">─────────────────────────</span>
+<span class="dim">model</span>  qwen3-coder:30b
+<span class="dim">via  </span>  <span class="blu">ollama</span> <span class="mute">:11434</span>
+<span class="dim">ctx  </span>  <span class="tan">█████</span><span class="mute">█████</span> 51%
+<span class="dim">speed</span>  38 tok/s
+<span class="dim">turns</span>  7 <span class="mute">·</span> <span class="dim">tools</span> 19
+
+<span class="mute">─────────────────────────</span>
+<span class="dim">files touched</span>
+ <span class="grn">M</span> src/game.js
+ <span class="grn">M</span> src/ui/menu.js
+ <span class="blu">A</span> src/ui/pause.css
+</div><div class="vr"></div><div style="padding:14px 18px;flex:1"><span class="tan b">❯</span> <span class="w">run the tests</span>
+
+<span class="tan">●</span> <span class="w b">Bash</span><span class="dim">(npm test)</span>
+  <span class="dim">⎿</span>  <span class="red">✗ pause menu › closes on Esc</span>
+     <span class="dim">Expected: false</span>
+     <span class="dim">Received: true</span>
+       <span class="mute">at menu.test.js:24:31</span>
+     <span class="grn">✓</span> <span class="dim">11 passed</span> <span class="red">✗ 1 failed</span>
+
+<span class="red">✗</span> <span class="w">One test is failing. Esc opens the menu</span>
+  <span class="w">but never closes it, because</span> <span class="blu">togglePause()</span>
+  <span class="w">checks</span> <span class="blu">menu.open</span> <span class="w">before it's set.</span>
+
+  <span class="w">Want me to fix it?</span>
+
+  <span class="tan">❯ 1. Yes, fix it</span>
+    <span class="dim">2. Show me the code first</span>
+    <span class="dim">3. No</span>
+
+
+
+
+
+<div style="border-top:1px solid var(--line);margin:0 -18px 0;padding:0 18px"></div><span class="tan">❯</span> <span class="cursor"> </span>
+<span class="mute">esc interrupt · ctrl+t transcript · /effort high</span></div></div></div></div>
+</div>
+
+<!-- ============ B2: COCKPIT, RIGHT RAIL ============ -->
+<div class="concept">
+ <div class="about">
+  <h2>B2 · Cockpit, right rail</h2>
+  <p>The rail moves to the right, so the chat stays where your eyes start. A top strip shows both apps and their models at a glance.</p>
+  <p>The rail becomes a work tracker: Moltro, a live plan checklist, a context gauge that suggests /compact, and a tokens/sec graph.</p>
+  <p>Shown in the <b>thinking</b> state, with Moltro's reasoning streaming in dim text.</p>
+  <span class="tag">live plan</span><span class="tag">both providers</span><span class="tag">speed graph</span>
+  <p style="margin-top:12px">The middle rail slot changes with the task. Try it:</p>
+  <button class="slotbtn on" data-slot="plan">plan</button> <button class="slotbtn" data-slot="act">activity</button>
+ </div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
+ <div class="term" style="padding:0"><div style="padding:8px 18px;border-bottom:1px solid var(--line)"><span class="grn">●</span> <span class="dim">ollama</span> <span class="w">qwen3-coder:30b</span>   <span class="grn">●</span> <span class="dim">lm studio</span> <span class="dim">deepseek-r1:14b</span>  <span class="mute">│</span>  <span class="dim">~/Desktop/Dead Reckoning</span>    <span class="mute">#14</span></div><div class="row"><div style="padding:14px 18px;flex:1;display:flex;flex-direction:column;align-self:stretch"><div><span class="tan b">❯</span> <span class="w">the enemies just walk straight at you, make them smarter</span>
+
+<span class="tan">●</span> <span class="w b">Grep</span><span class="dim">("chase|pursue", src/)</span>
+  <span class="dim">⎿  4 matches in 2 files</span>
+<span class="tan">●</span> <span class="w b">Read</span><span class="dim">(src/ai/enemy.js)</span>
+  <span class="dim">⎿  188 lines</span>
+
+<span class="tanL">✻ thinking</span>
+  <span class="mute">Every enemy calls moveToward(player) each tick, so they</span>
+  <span class="mute">pile into walls. The map is already a tile grid, so A* on</span>
+  <span class="mute">it is cheap. Add a "last seen" position so they search</span>
+  <span class="mute">when they lose sight, and offset their targets so they</span>
+  <span class="mute">come from different sides instead of one line…</span></div><div style="margin-top:auto"><div style="border-top:1px solid var(--line);margin:0 -18px;padding:0 18px"></div><span class="tan">❯</span> <span class="cursor"> </span>
+<span class="mute">esc interrupt · ⇧tab mode: auto-edit · /effort high</span></div></div><div class="vr"></div><div style="padding:14px 16px 14px 16px;width:232px"><canvas data-anim="thinking" data-intro="1"></canvas>
+<span class="w b">MOLTRO</span>  <span class="tan">● thinking</span>
+<span class="dim">reading enemy.js · 18s</span>
+
+<div data-slot-body="plan"><span class="mute">── plan ───────────────</span>
+<span class="grn">✓</span> <span class="dim">find enemy movement</span>
+<span class="tan">◐</span> <span class="tanL">design smarter chase</span>
+<span class="mute">○ A* pathfinding</span>
+<span class="mute">○ last-seen memory</span>
+<span class="mute">○ flank offsets</span>
+<span class="mute">○ playtest: npm run sim</span></div><div data-slot-body="act" style="display:none"><span class="mute">── activity ───────────</span>
+<span class="grn">✓</span> <span class="w">Grep</span> <span class="dim">chase|pursue</span>
+<span class="grn">✓</span> <span class="w">Read</span> <span class="dim">ai/enemy.js</span>
+<span class="tan">◐</span> <span class="tanL">thinking</span>       <span class="dim">18s</span>
+
+<span class="mute">── files ──────────────</span>
+<span class="dim">r</span> src/ai/enemy.js
+<span class="dim">r</span> src/game.js</div>
+<span class="mute">── context ────────────</span>
+<span class="tan">███████</span><span class="mute">░░░</span> <span class="w">68%</span>
+<span class="tan">↯ /compact soon</span>
+
+<span class="mute">── speed ──────────────</span>
+<span class="tan">▂▃▅▆▇▆▅▆▇▇▆▇</span> <span class="w">41</span> <span class="dim">tok/s</span>
+</div></div></div></div>
+</div>
+
+<!-- ============ B3: COCKPIT, CALM RAIL ============ -->
+<div class="concept">
+ <div class="about">
+  <h2>B3 · Cockpit, calm rail</h2>
+  <p>The top strip shows only the current model. The input bar matches A2: a rounded box with send hints, and the edit modes under it.</p>
+  <p>The rail holds Moltro, then the plan or recent activity, then context and speed. Under the input: the current effort and "worked" time, which counts only time Moltro was busy, not time the session sat idle.</p>
+  <span class="tag">model only</span><span class="tag">A2 input</span><span class="tag">auto plan/activity</span>
+  <p style="margin-top:12px">The rail shows the plan when Moltro made one, and recent activity when it didn't. Preview both:</p>
+  <button class="slotbtn on" data-slot="plan">plan</button> <button class="slotbtn" data-slot="act">activity</button>
+ </div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
+ <div class="term" style="padding:0"><div style="padding:8px 18px;border-bottom:1px solid var(--line)"><span class="grn">●</span> <span class="w">qwen3-coder:30b</span></div><div class="row"><div style="padding:14px 18px;flex:1;display:flex;flex-direction:column;align-self:stretch"><div><span class="tan b">❯</span> <span class="w">the enemies just walk straight at you, make them smarter</span>
+
+<span class="tan">●</span> <span class="w b">Grep</span><span class="dim">("chase|pursue", src/)</span>
+  <span class="dim">⎿  4 matches in 2 files</span>
+<span class="tan">●</span> <span class="w b">Read</span><span class="dim">(src/ai/enemy.js)</span>
+  <span class="dim">⎿  188 lines</span>
+
+<span class="tanL">✻ thinking</span> <span class="dim">· 18s</span>
+  <span class="mute">Every enemy calls moveToward(player) each tick, so they</span>
+  <span class="mute">pile into walls. The map is already a tile grid, so A* on</span>
+  <span class="mute">it is cheap. Add a "last seen" position so they search</span>
+  <span class="mute">when they lose sight, and offset their targets so they</span>
+  <span class="mute">come from different sides instead of one line…</span></div><div style="margin-top:auto"><div class="box" style="display:flex;justify-content:space-between"><span><span class="tan">❯</span> <span class="cursor"> </span></span><span class="mute">⏎ send · ⇧⏎ newline</span></div><div style="display:flex;justify-content:space-between;padding:0 2px">  <span><span class="grn">◉ auto-edit</span>  <span class="mute">○ plan  ○ ask</span></span><span><span class="dim">effort</span> <span class="w">medium</span> <span class="mute">·</span> <span class="dim">worked</span> <span class="w">6m 12s</span></span></div></div></div><div class="vr"></div><div style="padding:14px 16px;width:232px"><canvas data-anim="thinking" data-intro="1"></canvas>
+<span class="w b">MOLTRO</span>  <span class="tan">● thinking</span>
+
+
+<div data-slot-body="plan"><span class="mute">── plan ───────────────</span>
+<span class="grn">✓</span> <span class="dim">find enemy movement</span>
+<span class="tan">◐</span> <span class="tanL">design smarter chase</span>
+<span class="mute">○ A* pathfinding</span>
+<span class="mute">○ last-seen memory</span>
+<span class="mute">○ playtest</span></div><div data-slot-body="act" style="display:none"><span class="mute">── activity ───────────</span>
+<span class="grn">✓</span> <span class="w">Grep</span> <span class="dim">chase|pursue</span>
+<span class="grn">✓</span> <span class="w">Read</span> <span class="dim">ai/enemy.js</span>
+<span class="tan">◐</span> <span class="tanL">thinking</span></div>
+
+<span class="mute">── context ────────────</span>
+<span class="tan">███████</span><span class="mute">░░░</span> <span class="w">68%</span>
+
+
+<span class="mute">── speed ──────────────</span>
+<span class="tan">▂▃▅▆▇▆▅▆▇▇▆▇</span> <span class="w">41</span> <span class="dim">tok/s</span>
+</div></div></div></div>
+</div>
+
+<!-- ============ C: MINIMAL ============ -->
+<div class="concept">
+ <div class="about">
+  <h2>C · Minimal</h2>
+  <p>No banner, no boxes. A small 11×10 Moltro sits in a one-line header, and the screen is just the conversation. Shown with the slash-command palette open after typing <code>/</code>.</p>
+  <p>The big Moltro only shows up for moments that matter, like startup, done and error.</p>
+  <span class="tag">quiet</span><span class="tag">max screen for code</span><span class="tag">fast</span>
+ </div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
+ <div class="term"><div class="row"><canvas data-mini="1"></canvas><span>  <span class="w b">bionic</span> <span class="dim">· qwen3-coder:30b · ollama · ~/Desktop/Dead Reckoning</span>
+  <span class="dim">Moltro is idle.</span> <span class="mute">ctx 12% · effort medium</span>
+</span></div>
+<span class="mute">──────────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+
+<span class="tan b">❯</span> <span class="w">what does the save system do?</span>
+
+  Saves live in <span class="blu">src/save.js</span>. On every checkpoint it serialises
+  the player, inventory and map seed to <span class="blu">localStorage["dr-save"]</span>,
+  and <span class="blu">load()</span> rebuilds the world from the seed instead of
+  storing tiles, which is why saves are only ~2 KB.
+
+<span class="tan b">❯</span> <span class="w">/</span><span class="cursor"> </span>
+  <span class="sel"> <span class="tan b">/compact </span>   <span class="w">summarise the chat to free up context</span>               </span>
+   <span class="w">/effort  </span>   <span class="dim">low · medium · high · max  (thinking budget)</span>
+   <span class="w">/model   </span>   <span class="dim">switch model · ollama + lm studio, auto-detected</span>
+   <span class="w">/clear   </span>   <span class="dim">start a fresh conversation</span>
+   <span class="w">/init    </span>   <span class="dim">write BIONIC.md with notes about this project</span>
+   <span class="w">/undo    </span>   <span class="dim">revert Moltro's last file change</span>
+   <span class="w">/mascot  </span>   <span class="dim">big · small · off</span>
+   <span class="w">/help    </span>   <span class="dim">all commands and shortcuts</span>
+  <span class="mute">↑↓ to move · tab to complete · esc to close</span></div></div>
+</div>
+
+<script src="folder.js"></script>
+<script>
+// one sprite pixel = one terminal cell wide and half a cell tall (the ▀ trick)
+const CW=7.83, CH=9;
+function drawCells(cv,grid,pal){
+  cv.width=Math.round(grid[0].length*CW); cv.height=grid.length*CH;
+  const x=cv.getContext("2d");
+  grid.forEach((row,r)=>row.forEach((ch,c)=>{ if(pal[ch]){ x.fillStyle=pal[ch];
+    const x0=Math.round(c*CW), x1=Math.round((c+1)*CW); x.fillRect(x0,r*CH,x1-x0,CH);} }));
+}
+function play(cv,st,withIntro){
+  const all=[...(withIntro?(st.intro||[]):[]),...st.frames], n0=withIntro?(st.intro||[]).length:0;
+  let i=0,cycles=0;
+  (function tick(){ drawCells(cv,all[i][0],FPAL); const d=all[i][1];
+    if(++i>=all.length) i=(++cycles%2===0)?0:n0; setTimeout(tick,d); })();
+}
+const STATES={thinking:F.thinking, done:F.done, error:F["error · v2 shredder"], idle:F.idle};
+document.querySelectorAll("canvas[data-anim]").forEach(cv=>play(cv,STATES[cv.dataset.anim],cv.dataset.intro));
+// mini Moltro: 11x10 pixels = 11 cols x 5 rows
+const MINI=["..OOOO.....",".OBBBBOOOOO",".OBIWWWWIBO",".OOOOOOOOOO",".OLLLLLLLLO",".OFkFFFFkFO",".OFbnFFnbFO",".OFFFnnFFFO",".ODDDDDDDDO",".OOOOOOOOOO"];
+document.querySelectorAll("canvas[data-mini]").forEach(cv=>drawCells(cv,MINI.map(r=>r.split("")),FPAL));
+document.querySelectorAll(".slotbtn").forEach(b=>b.onclick=()=>{
+  const scope=b.closest(".concept");
+  scope.querySelectorAll(".slotbtn").forEach(x=>x.classList.toggle("on",x===b));
+  scope.querySelectorAll("[data-slot-body]").forEach(d=>d.style.display=d.dataset.slotBody===b.dataset.slot?"":"none");
+});
+if(location.hash==="#act") document.querySelectorAll('.slotbtn[data-slot="act"]').forEach(b=>b.click());
+</script>
+</body></html>

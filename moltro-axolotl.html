@@ -1,0 +1,111 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Moltro: axolotl</title>
+<style>
+  body{margin:0;background:#0a0b0f;color:#cfd6e4;font:14px/1.45 -apple-system,system-ui,sans-serif;padding:36px 40px;width:1180px}
+  h1{font:600 22px/1 Menlo,monospace;margin:0 0 6px;color:#fff;letter-spacing:.04em}
+  h1 span{color:#ff86b4}
+  .sub{color:#7b8599;margin:0 0 28px}
+  .top{display:flex;gap:28px;align-items:stretch}
+  .hero{background:radial-gradient(circle at 50% 45%,#2a1422 0,#12141b 65%);border:1px solid #232733;border-radius:14px;padding:28px 40px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .hero .lab{margin-top:14px;font:12px Menlo,monospace;color:#7b8599}
+  .side{flex:1;display:flex;flex-direction:column;gap:20px}
+  .card{background:#12141b;border:1px solid #232733;border-radius:14px;overflow:hidden}
+  .bar{display:flex;gap:6px;padding:10px 12px;background:#181b24;border-bottom:1px solid #232733}
+  .bar i{width:11px;height:11px;border-radius:50%;background:#3a3f4d}
+  .term{display:flex;gap:22px;align-items:center;padding:20px 22px;font:13px/1.45 Menlo,monospace}
+  .term b{color:#fff}.dim{color:#5d6679}.pk{color:#ff86b4}
+  .moods{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:18px 20px}
+  .mood{display:flex;flex-direction:column;align-items:center;gap:8px;font:12px Menlo,monospace;color:#8f98aa}
+  .notes{padding:0 22px 18px;color:#8f98aa}
+  .notes b{color:#e6eaf2;font-weight:600}
+  canvas{image-rendering:pixelated;display:block}
+</style></head><body>
+<h1>MOLTRO <span>// axolotl v2</span></h1>
+<p class="sub">Redrawn on a 24×22 pixel grid with outline, shading, feathered gills and a bolted-on cyber-eye. In the terminal it takes 24 columns × 11 rows.</p>
+<div class="top">
+  <div class="hero"><canvas id="hero"></canvas><div class="lab">hero · 14px per pixel</div></div>
+  <div class="side">
+    <div class="card">
+      <div class="bar"><i></i><i></i><i></i></div>
+      <div class="term">
+        <canvas id="banner"></canvas>
+        <div>
+          <div><b class="pk">BIONIC</b> <span class="dim">v0.1</span></div>
+          <div>Moltro is online.</div>
+          <div class="dim">model · qwen3-coder:30b (ollama)</div>
+          <div class="dim">cwd · ~/Desktop/Dead Reckoning</div>
+          <div style="margin-top:10px"><span class="pk">❯</span> <span class="dim">/help for commands</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="moods" id="moods"></div>
+      <div class="notes"><b>Moods</b> map to harness states: <b>idle</b> at the prompt, <b>thinking</b> while the model streams, <b>done</b> after a task, <b>error</b> when a tool call fails. Only the eyes and mouth change, so swapping moods never moves the layout.</div>
+    </div>
+  </div>
+</div>
+<script>
+const PAL={
+  O:"#8e2a5b", // outline
+  l:"#ffdbe9", p:"#ffb3d0", d:"#ec8db6", // skin light / base / shade
+  g:"#e8407c", G:"#ff8fbb", f:"#ff6f9f", // gill stem / tip / feather
+  k:"#1d0f1b", w:"#ffffff", b:"#ff86b2", n:"#a2305f",
+  m:"#a3aec0", M:"#4b5466", c:"#18d4ff", C:"#d8fdff", r:"#ff3b5c", R:"#ffc2cc",
+};
+// left half, mirrored to make the right
+const HALF=[
+  "GG..........",
+  "GGg.........",
+  ".fgg....OOOO",
+  "..fgg.OOllll",
+  "...fgOllllll",
+  ".ff.Ollppppp",
+  "GGggOppppppp",
+  ".ff.Oppppppp",
+  "....Oppkwppp",
+  "....Oppkkppp",
+  "...gOpbbppnp",
+  "..ggOddppppn",
+  ".ggf.Oddpppp",
+  "GGf..OOOdddd",
+  "GG....OOpppl",
+  ".....Oppdpll",
+  ".....Odddpll",
+  "......OOdppl",
+  ".......Oddpd",
+  "......OppOOO",
+  "......OOOO..",
+  "............",
+];
+function base(){
+  const g=HALF.map(r=>(r+[...r].reverse().join("")).split(""));
+  // right eye becomes a bolted metal plate with a cyan lens (cols 14-17, rows 7-10)
+  const plate=["MmmM","mcCm","mccm","MmmM"];
+  plate.forEach((row,i)=>[...row].forEach((ch,j)=>g[7+i][14+j]=ch));
+  // tail curling out from behind the body on the right
+  [[15,18,"O"],[15,19,"O"],[16,18,"d"],[16,19,"p"],[16,20,"O"],[17,19,"d"],[17,20,"p"],[17,21,"O"],[18,20,"O"],[18,21,"O"],[16,17,"p"],[17,17,"p"],[17,18,"p"]]
+    .forEach(([r,c,ch])=>g[r][c]=ch);
+  return g;
+}
+const set=(g,pts)=>pts.forEach(([r,c,ch])=>g[r][c]=ch);
+const MOODS={
+  idle:g=>g,
+  thinking:g=>{ set(g,[[8,7,"p"],[8,8,"p"],[9,7,"k"],[9,8,"k"],[8,15,"M"],[8,16,"c"],[9,15,"c"],[9,16,"M"]]); return g; },
+  done:g=>{ set(g,[[8,7,"k"],[8,8,"k"],[9,7,"p"],[9,8,"p"],[9,6,"k"],[9,9,"k"],[11,10,"n"],[11,13,"n"],[11,11,"b"],[11,12,"b"],[12,11,"n"],[12,12,"n"],[8,15,"C"],[8,16,"C"],[9,15,"c"],[9,16,"c"]]); return g; },
+  error:g=>{ set(g,[[8,7,"k"],[8,8,"p"],[9,7,"p"],[9,8,"k"],[8,15,"r"],[8,16,"R"],[9,15,"r"],[9,16,"r"],[10,10,"p"],[10,13,"p"],[11,10,"n"],[11,13,"n"]]); return g; },
+};
+function draw(cv,grid,s){
+  cv.width=grid[0].length*s; cv.height=grid.length*s;
+  const x=cv.getContext("2d");
+  grid.forEach((row,r)=>row.forEach((ch,c)=>{ if(PAL[ch]){ x.fillStyle=PAL[ch]; x.fillRect(c*s,r*s,s,s);} }));
+}
+draw(document.getElementById("hero"),base(),14);
+draw(document.getElementById("banner"),base(),5);
+const moods=document.getElementById("moods");
+for(const [name,fn] of Object.entries(MOODS)){
+  const d=document.createElement("div"); d.className="mood";
+  const cv=document.createElement("canvas"); draw(cv,fn(base()),5);
+  d.append(cv,name); moods.append(d);
+}
+</script>
+</body></html>

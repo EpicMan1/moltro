@@ -1,0 +1,275 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Bionic sprites</title>
+<style>
+  body{margin:0;background:#0a0b0f;color:#cfd6e4;font:14px/1.45 -apple-system,system-ui,sans-serif;padding:36px 40px}
+  h1{font:600 22px/1 Menlo,monospace;margin:0 0 6px;color:#fff;letter-spacing:.04em}
+  h2{font:600 16px/1 Menlo,monospace;margin:36px 0 4px;color:#fff}
+  .sub{color:#7b8599;margin:0 0 18px}
+  .row{display:flex;flex-wrap:wrap;gap:16px}
+  .state{background:#12141b;border:1px solid #232733;border-radius:14px;padding:18px 18px 14px;width:250px}
+  .stage{height:200px;display:flex;align-items:center;justify-content:center;border-radius:10px;background:radial-gradient(circle at 50% 50%,#1c1a17 0,#0e1015 70%)}
+  .name{font:600 13px Menlo,monospace;color:#fff;margin:12px 0 2px}
+  .desc{color:#8f98aa;font-size:12.5px;min-height:54px}
+  .strip{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
+  .strip canvas{background:#0e1015;border-radius:4px;border:1px solid #1d212b}
+  .strip canvas.on{border-color:#e9b765}
+  canvas{image-rendering:pixelated;display:block}
+  .controls{margin:6px 0 0;color:#5d6679;font:12px Menlo,monospace}
+  button{background:#181b24;color:#cfd6e4;border:1px solid #2a2f3c;border-radius:6px;padding:4px 10px;font:12px Menlo,monospace;cursor:pointer}
+  button:hover{border-color:#e9b765}
+</style></head><body>
+<h1>BIONIC // sprite sheet</h1>
+<p class="sub">Every sprite is a 24×22 pixel grid, which takes 24 columns × 11 rows in the terminal (two pixels per character using ▀ ▄). Live previews loop; the strip under each one shows every frame.</p>
+<div class="controls"><button id="slow">slow-mo: off</button></div>
+
+<h2>FOLDER</h2>
+<p class="sub">Tan manila folder. Thinking turns it into a sheet of paper it reads down; done files the paper back away.</p>
+<div class="row" id="folder"></div>
+
+<h2>AXOLOTL <span style="color:#ff86b4">(kept)</span></h2>
+<p class="sub">Moltro v2, now animated.</p>
+<div class="row" id="axo"></div>
+
+<script>
+const W=24,H=22;
+const blank=()=>Array.from({length:H},()=>Array(W).fill("."));
+const put=(g,r,c,ch)=>{ if(r>=0&&r<H&&c>=0&&c<W&&ch!==".") g[r][c]=ch; };
+const set=(g,pts)=>pts.forEach(([r,c,ch])=>put(g,r,c,ch));
+const stamp=(g,rows,r0,c0)=>rows.forEach((row,i)=>[...row].forEach((ch,j)=>put(g,r0+i,c0+j,ch)));
+const shift=(g,dr,dc)=>{ const n=blank(); g.forEach((row,r)=>row.forEach((ch,c)=>put(n,r+dr,c+dc,ch))); return n; };
+
+/* ---------------- FOLDER ---------------- */
+const FPAL={
+  O:"#5e3d17", B:"#c48d3c", F:"#ebb865", L:"#f8d892", D:"#d29c4b",   // folder outline / back / front / light / shade
+  I:"#8c826b", W:"#fbf8ef", S:"#ddd5c2", T:"#9ea6b6", t:"#c7ccd6",    // paper outline / white / shade / text / faint text
+  k:"#24170b", w:"#ffffff", b:"#f4917c", n:"#6b3410",
+  c:"#4cc3ff", C:"#dff5ff", R:"#ff3b4e", Y:"#ffe27a", M:"#6c7488",
+};
+const BACK=[
+  ".OOOOOO.............",
+  "OBBBBBBO............",
+  "OBBBBBBBOOOOOOOOOOOO",
+  "OBBBBBBBBBBBBBBBBBBO",
+  "OBBBBBBBBBBBBBBBBBBO",
+];
+const FRONT=[
+  "OOOOOOOOOOOOOOOOOOOO",
+  "OLLLLLLLLLLLLLLLLLLO",
+  "OFFFFFFFFFFFFFFFFFFO",
+  "OFFFFFFFFFFFFFFFFFFO",
+  "OFFFFFFFFFFFFFFFFFFO",
+  "OFFFFFFFFFFFFFFFFFFO",
+  "OFFFFFFFFFFFFFFFFFFO",
+  "OFFFFFFFFFFFFFFFFFFO",
+  "OFFFFFFFFFFFFFFFFFFO",
+  "ODDDDDDDDDDDDDDDDDDO",
+  "ODDDDDDDDDDDDDDDDDDO",
+  "OOOOOOOOOOOOOOOOOOOO",
+];
+// paper tucked in the folder, top edge at row `top` (front panel hides rows 7+)
+function tuckedPaper(g,top,c0=5,c1=18){
+  for(let r=top;r<=8;r++) for(let c=c0;c<=c1;c++){
+    const edge=r===top||c===c0||c===c1;
+    put(g,r,c,edge?"I":"W");
+  }
+  for(let r=top+2;r<=8;r+=2) for(let c=c0+2;c<=c1-3;c++) put(g,r,c,"t");
+}
+const FACES={
+  idle:[[10,7,"k"],[10,8,"w"],[11,7,"k"],[11,8,"k"],[10,15,"k"],[10,16,"w"],[11,15,"k"],[11,16,"k"],
+        [12,10,"n"],[12,13,"n"],[13,11,"n"],[13,12,"n"]],
+  blink:[[11,7,"k"],[11,8,"k"],[11,15,"k"],[11,16,"k"],[12,10,"n"],[12,13,"n"],[13,11,"n"],[13,12,"n"]],
+  up:   [[9,7,"k"],[9,8,"w"],[10,7,"k"],[10,8,"k"],[9,15,"k"],[9,16,"w"],[10,15,"k"],[10,16,"k"],
+         [12,11,"n"],[12,12,"n"],[13,11,"n"],[13,12,"n"]],
+  happy:[[11,6,"k"],[10,7,"k"],[10,8,"k"],[11,9,"k"],[11,14,"k"],[10,15,"k"],[10,16,"k"],[11,17,"k"],
+         [12,10,"n"],[12,11,"n"],[12,12,"n"],[12,13,"n"],[13,10,"n"],[13,11,"b"],[13,12,"b"],[13,13,"n"],[14,11,"n"],[14,12,"n"]],
+  error:[[9,6,"k"],[9,8,"k"],[10,7,"k"],[11,6,"k"],[11,8,"k"],[9,15,"k"],[9,17,"k"],[10,16,"k"],[11,15,"k"],[11,17,"k"],
+         [13,9,"n"],[12,10,"n"],[13,11,"n"],[12,12,"n"],[13,13,"n"],[12,14,"n"]],
+};
+const BLUSH=[[12,6,"b"],[12,7,"b"],[12,16,"b"],[12,17,"b"]];
+function folder({face="idle",paper=5,feet=true}={}){
+  const g=blank();
+  stamp(g,BACK,2,2);
+  if(paper!==null) tuckedPaper(g,paper);
+  stamp(g,FRONT,7,2);
+  if(feet) set(g,[[19,6,"O"],[19,7,"O"],[19,16,"O"],[19,17,"O"]]);
+  if(face!=="error") set(g,BLUSH);
+  set(g,FACES[face]);
+  return g;
+}
+// the character as a single sheet of paper, reading downward
+const LINES=[9,6,10,4,8,7];
+function sheet({scroll=0,face="read",sparkle=false}={}){
+  const g=blank(), c0=5,c1=18,r0=1,r1=20;
+  for(let r=r0;r<=r1;r++) for(let c=c0;c<=c1;c++)
+    put(g,r,c,(r===r0||r===r1||c===c0||c===c1)?"I":"W");
+  // dog-eared top-right corner
+  [[1,16],[1,17],[1,18],[2,17],[2,18],[3,18]].forEach(([r,c])=>g[r][c]=".");
+  set(g,[[2,16,"I"],[3,17,"I"],[1,15,"I"],[2,15,"S"],[3,15,"S"],[3,16,"S"],[4,15,"I"],[4,16,"I"],[4,17,"I"]]);
+  // face: eyes looking down at the text
+  if(face==="read") set(g,[[5,8,"k"],[5,9,"k"],[6,8,"k"],[6,9,"k"],[5,12,"k"],[5,13,"k"],[6,12,"k"],[6,13,"k"],[7,7,"b"],[7,14,"b"],[7,10,"n"],[7,11,"n"]]);
+  if(face==="closed") set(g,[[6,8,"k"],[6,9,"k"],[6,12,"k"],[6,13,"k"],[7,7,"b"],[7,14,"b"],[7,10,"n"],[7,11,"n"]]);
+  // scrolling text lines, rows 9..19
+  for(let r=9;r<=19;r++){
+    const i=r+scroll;
+    if(i%2===0){ const len=LINES[(i/2)%LINES.length]; for(let c=7;c<7+len;c++) put(g,r,c,"T"); }
+  }
+  // scrollbar: track + thumb moving down
+  for(let r=9;r<=19;r++) put(g,r,17,"S");
+  const thumb=9+Math.floor((scroll%12)*8/12); for(let r=thumb;r<thumb+3&&r<=19;r++) put(g,r,17,"M");
+  if(sparkle) set(g,[[0,3,"Y"],[1,2,"Y"],[1,4,"Y"],[2,3,"Y"],[9,21,"Y"],[8,21,"Y"],[10,21,"Y"],[9,20,"Y"],[9,22,"Y"],[19,2,"Y"],[18,3,"Y"],[20,3,"Y"]]);
+  return g;
+}
+// error: papers jam out of the folder at odd angles, red alert, sweat drop
+function jam(dx,flyRow){
+  const g=folder({face:"error",paper:null});
+  // two crooked sheets sticking out the top
+  const a=["II.....","IWWI...","IWtWWI.","IWWtWWI",".IWWWWI","..IWWWI"];
+  const b=[".....II","...IWWI",".IWWtWI","IWWtWWI","IWWWWI.","IWWWI.."];
+  stamp(g,a,1,4); stamp(g,b,2,13);
+  stamp(g,FRONT.slice(0,1),7,2); // re-draw front lip over them
+  // a loose page flying off to the side
+  stamp(g,["IIII","IWtI","IIII"],flyRow,19);
+  // alert mark + sweat drop
+  set(g,[[0,1,"R"],[0,2,"R"],[1,1,"R"],[1,2,"R"],[2,1,"R"],[2,2,"R"],[4,1,"R"],[4,2,"R"]]);
+  set(g,[[8,19,"C"],[9,19,"c"],[10,18,"c"],[10,19,"c"]]);
+  return shift(g,0,dx);
+}
+
+// thinking/done transition: sheet stays put while the folder slides down off it (dy grows) or back up (dy shrinks)
+function pulled(dy,folderFace="up",sheetFace="closed"){
+  const g=blank();
+  stamp(g,BACK,2+dy,2);
+  // the page is still inside the folder below its bottom edge, so never draw it past row 18+dy
+  sheet({face:sheetFace}).forEach((row,r)=>{ if(r<=18+dy) row.forEach((ch,c)=>put(g,r,c,ch)); });
+  stamp(g,FRONT,7+dy,2);
+  set(g,[[19,6,"O"],[19,7,"O"],[19,16,"O"],[19,17,"O"]].map(([r,c,ch])=>[r+dy,c,ch]));
+  set(g,[...BLUSH,...FACES[folderFace]].map(([r,c,ch])=>[r+dy,c,ch]));
+  return g;
+}
+const EASE=[1,2,4,6,9,12,15,18,21];
+// error v2: the shredder. paper gets sucked down into the folder and comes out the bottom in strips
+FACES.shock=[[9,7,"k"],[9,8,"w"],[10,7,"k"],[10,8,"k"],[9,15,"k"],[9,16,"w"],[10,15,"k"],[10,16,"k"],[12,11,"n"],[12,12,"n"],[13,11,"n"],[13,12,"n"]];
+FACES.sad=[[10,8,"k"],[11,7,"k"],[11,8,"k"],[10,15,"k"],[11,15,"k"],[11,16,"k"],[13,10,"n"],[12,11,"n"],[12,12,"n"],[13,13,"n"]];
+function shred(top,face,{dx=0,strip=null,tear=null}={}){
+  const g=shift(folder({face,paper:top}),0,dx);
+  if(strip){ const [r0,len]=strip;
+    for(const c of [8,10,13,15]) for(let r=r0;r<r0+len;r++) put(g,r,c+dx,(r+c)%2?"W":"S"); }
+  if(tear) set(g,[[tear,7+dx,"c"]]);
+  return g;
+}
+const SHRED=[
+  [shred(1,"idle"),500],[shred(1,"shock"),250],
+  [shred(3,"shock"),110],[shred(5,"shock",{dx:-1}),110],[shred(7,"shock",{dx:1}),110],[shred(9,"error",{dx:-1}),110],
+  [shred(9,"error",{dx:1,strip:[19,1]}),100],[shred(9,"error",{dx:-1,strip:[19,2]}),100],[shred(9,"error",{dx:1,strip:[19,3]}),100],
+  [shred(9,"error",{dx:-1,strip:[19,3]}),100],[shred(9,"error",{strip:[20,2]}),120],[shred(9,"error",{strip:[21,1]}),120],
+  [shred(9,"sad",{tear:12}),350],[shred(9,"sad",{tear:13}),350],[shred(9,"sad",{tear:14}),350],[shred(9,"sad"),900],
+];
+
+// stopped (esc): startled "!" on the page, the folder snaps back up over it, a bounce, then a sheepish side-eye and a sweat drop
+FACES.sheepish=[[10,7,"w"],[10,8,"k"],[11,7,"k"],[11,8,"k"],[10,15,"w"],[10,16,"k"],[11,15,"k"],[11,16,"k"],
+                [13,10,"n"],[13,11,"n"],[13,12,"n"],[13,13,"n"]];
+const BANG=[[1,2,"R"],[1,3,"R"],[2,2,"R"],[2,3,"R"],[3,2,"R"],[3,3,"R"],[5,2,"R"],[5,3,"R"]];
+const sweat=(g,r)=>{ set(g,[[r,19,"C"],[r+1,19,"c"],[r+2,18,"c"],[r+2,19,"c"]]); return g; };
+const withPts=(g,pts)=>{ set(g,pts); return g; };
+
+const F={
+  idle:{desc:"Waiting at the prompt. Blinks now and then.",
+    frames:[[folder(),2200],[folder({face:"blink"}),130],[folder(),900],[folder({face:"blink"}),130]]},
+  thinking:{desc:"Paper rises row by row, then the folder slides down and away, leaving the page. It reads down the page while the scrollbar moves.",
+    intro:[...[5,4,3,2,1].map(p=>[folder({face:"up",paper:p}),70]), [pulled(0),160],
+           ...EASE.map(dy=>[pulled(dy),55]), [sheet({face:"closed"}),180]],
+    frames:Array.from({length:12},(_,i)=>[sheet({scroll:i}),150])},
+  done:{desc:"The folder slides back up under the page, the page sinks in row by row, then a happy little hop.",
+    intro:[[sheet({face:"closed"}),220], ...[...EASE].reverse().map(dy=>[pulled(dy,"blink"),55]), [pulled(0,"blink"),140],
+           ...[1,2,3,4,5].map(p=>[folder({face:"blink",paper:p}),70])],
+    frames:[[folder({face:"happy"}),380],[shift(folder({face:"happy"}),-1,0),380]]},
+  "error · v1 paper jam":{desc:"Pages wedge out crooked, one flies off, X eyes, sweat drop, red alert. The folder shakes.",
+    frames:[[jam(-1,3),90],[jam(1,4),90],[jam(-1,5),90],[jam(1,6),90],[jam(0,7),600]]},
+  "error · v2 shredder":{desc:"The page gets sucked in, the folder rattles like a shredder, strips fall out the bottom, then a sad face and a tear.",
+    frames:SHRED},
+  stopped:{desc:"Esc: a startled ! on the page, the folder snaps back up over it, a bounce, then a sheepish side-eye and a sweat drop.",
+    frames:[[withPts(sheet({face:"closed"}),BANG),160],
+      ...[...EASE].reverse().map(dy=>[pulled(dy,"shock"),30]), [pulled(0,"shock"),50],
+      ...[1,2,3,4,5].map(p=>[folder({face:"shock",paper:p}),35]),
+      [shift(folder({face:"shock"}),-1,0),90],[folder({face:"shock"}),90],
+      [sweat(folder({face:"sheepish"}),8),260],[sweat(folder({face:"sheepish"}),9),260],[sweat(folder({face:"sheepish"}),10),260],
+      [folder({face:"sheepish"}),500],[folder({face:"blink"}),120],[folder(),400]]},
+};
+
+/* ---------------- AXOLOTL (kept) ---------------- */
+const APAL={
+  O:"#8e2a5b", l:"#ffdbe9", p:"#ffb3d0", d:"#ec8db6", g:"#e8407c", G:"#ff8fbb", f:"#ff6f9f",
+  k:"#1d0f1b", w:"#ffffff", b:"#ff86b2", n:"#a2305f", m:"#a3aec0", M:"#4b5466", c:"#18d4ff", C:"#d8fdff", r:"#ff3b5c", R:"#ffc2cc", Y:"#ffe27a",
+};
+const HALF=["GG..........","GGg.........",".fgg....OOOO","..fgg.OOllll","...fgOllllll",".ff.Ollppppp","GGggOppppppp",".ff.Oppppppp","....Oppkwppp","....Oppkkppp","...gOpbbppnp","..ggOddppppn",".ggf.Oddpppp","GGf..OOOdddd","GG....OOpppl",".....Oppdpll",".....Odddpll","......OOdppl",".......Oddpd","......OppOOO","......OOOO..","............"];
+function axo(){
+  const g=HALF.map(r=>(r+[...r].reverse().join("")).split(""));
+  ["MmmM","mcCm","mccm","MmmM"].forEach((row,i)=>[...row].forEach((ch,j)=>g[7+i][14+j]=ch));
+  set(g,[[15,18,"O"],[15,19,"O"],[16,18,"d"],[16,19,"p"],[16,20,"O"],[17,19,"d"],[17,20,"p"],[17,21,"O"],[18,20,"O"],[18,21,"O"],[16,17,"p"],[17,17,"p"],[17,18,"p"]]);
+  return g;
+}
+// gill tips curl inward by one pixel
+function sway(g){
+  for(const r of [0,1,6,13,14]){
+    for(let c=3;c>=1;c--) g[r][c]=g[r][c-1]; g[r][0]=".";
+    for(let c=20;c<=22;c++) g[r][c]=g[r][c+1]; g[r][23]=".";
+  }
+  return g;
+}
+const A_BLINK=[[8,7,"p"],[8,8,"p"],[9,7,"k"],[9,8,"k"]];
+const A_HAPPY=[[8,7,"k"],[8,8,"k"],[9,7,"p"],[9,8,"p"],[9,6,"k"],[9,9,"k"],[11,10,"n"],[11,13,"n"],[11,11,"b"],[11,12,"b"],[12,11,"n"],[12,12,"n"],[8,15,"C"],[8,16,"C"],[9,15,"c"],[9,16,"c"]];
+const A_ERR=[[8,7,"k"],[8,8,"p"],[9,7,"p"],[9,8,"k"],[8,15,"r"],[8,16,"R"],[9,15,"r"],[9,16,"r"],[10,10,"p"],[10,13,"p"],[11,10,"n"],[11,13,"n"]];
+const amood=(pts,{sw=false,dy=0,dx=0,extra=[]}={})=>{ let g=axo(); if(sw) sway(g); set(g,pts); g=shift(g,dy,dx); set(g,extra); return g; };
+const LENS=[[8,15],[8,16],[9,16],[9,15]];
+const A={
+  idle:{desc:"At the prompt. Blinks, and the gills sway now and then.",
+    frames:[[axo(),1800],[amood(A_BLINK),120],[axo(),900],[amood([],{sw:true}),280],[axo(),280],[amood([],{sw:true}),280],[axo(),1200]]},
+  thinking:{desc:"Eye closed in thought, the cyber-eye scans around its socket, dots tick up above its head, gills sway.",
+    // dots count 0,1,2,3,2,1: appear left to right, leave right to left. 12 frames so the 4-step lens scan also loops cleanly
+    frames:Array.from({length:12},(_,i)=>{
+      const lens=LENS.map(([r,c])=>[r,c,"M"]); const [lr,lc]=LENS[i%4]; lens.push([lr,lc,"C"]);
+      const dots=[[0,9,"C"],[0,11,"C"],[0,13,"C"]].slice(0,[0,1,2,3,2,1][i%6]);
+      return [amood([...A_BLINK,...lens],{sw:i%2===1,extra:dots}),200];
+    })},
+  done:{desc:"Big smile, hops, sparkles.",
+    frames:[[amood(A_HAPPY),300],[amood(A_HAPPY,{dy:-1,sw:true,extra:[[1,5,"Y"],[0,18,"Y"],[4,21,"Y"],[3,2,"Y"]]}),300]]},
+  error:{desc:"Flinches side to side, the cyber-eye glitches red and sparks.",
+    frames:[[amood(A_ERR,{dx:-1}),80],[amood(A_ERR,{dx:1}),80],[amood(A_ERR,{dx:-1}),80],[amood(A_ERR,{dx:1}),80],
+            [amood([...A_ERR,[8,15,"M"],[8,16,"M"],[9,15,"M"],[9,16,"M"]],{extra:[[6,19,"Y"],[5,20,"Y"],[7,20,"Y"]]}),140],
+            [amood(A_ERR),140],[amood([...A_ERR,[8,15,"M"],[8,16,"M"],[9,15,"M"],[9,16,"M"]]),100],[amood(A_ERR),900]]},
+};
+
+/* ---------------- viewer ---------------- */
+function draw(cv,grid,s,pal){
+  cv.width=W*s; cv.height=H*s;
+  const x=cv.getContext("2d"); x.clearRect(0,0,cv.width,cv.height);
+  grid.forEach((row,r)=>row.forEach((ch,c)=>{ if(pal[ch]){ x.fillStyle=pal[ch]; x.fillRect(c*s,r*s,s,s);} }));
+}
+let SLOW=1;
+document.getElementById("slow").onclick=e=>{ SLOW=SLOW===1?4:1; e.target.textContent="slow-mo: "+(SLOW===1?"off":"4×"); };
+function mount(el,set,pal){
+  for(const [name,st] of Object.entries(set)){
+    const card=document.createElement("div"); card.className="state";
+    const stage=document.createElement("div"); stage.className="stage";
+    const cv=document.createElement("canvas"); stage.append(cv);
+    const all=[...(st.intro||[]),...st.frames];
+    const strip=document.createElement("div"); strip.className="strip";
+    const thumbs=all.map(([g])=>{ const t=document.createElement("canvas"); draw(t,g,location.hash==="#big"?5:2,pal); strip.append(t); return t; });
+    card.innerHTML=`<div class="name">${name}</div><div class="desc">${st.desc}</div>`;
+    card.prepend(stage); card.append(strip); el.append(card);
+    const n0=(st.intro||[]).length;
+    let i=0, cycles=0;
+    (function tick(){
+      draw(cv,all[i][0],8,pal);
+      thumbs.forEach((t,j)=>t.classList.toggle("on",j===i));
+      const d=all[i][1]*SLOW;
+      // loop the body; replay the intro every 2nd cycle so the transformation stays visible
+      if(++i>=all.length) i = (++cycles%2===0) ? 0 : n0;
+      setTimeout(tick,d);
+    })();
+  }
+}
+mount(document.getElementById("folder"),F,FPAL);
+mount(document.getElementById("axo"),A,APAL);
+</script>
+</body></html>
