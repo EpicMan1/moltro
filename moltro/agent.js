@@ -21,9 +21,6 @@ import { loadSkills, saveSkill } from "./skills.js";
 // Both speak the OpenAI chat-completions API.
 export const PROVIDERS = { ollama: "http://localhost:11434/v1", lmstudio: "http://localhost:1234/v1" };
 
-// The harness used to be called Bionic: carry its settings, sessions and skills over once.
-const OLD_HOME = path.join(os.homedir(), ".bionic"), HOME_DIR = path.join(os.homedir(), ".moltro");
-if (fs.existsSync(OLD_HOME) && !fs.existsSync(HOME_DIR)) try { fs.renameSync(OLD_HOME, HOME_DIR); } catch {}
 const CONFIG_PATH = path.join(os.homedir(), ".moltro", "config.json");
 const DEFAULTS = { model: null, provider: null, effort: "medium", mode: "auto-edit", contextWindow: 32768 };
 export function loadConfig() {
@@ -36,7 +33,7 @@ export function saveConfig(cfg) {
 }
 
 // Every chat model both servers have. For Ollama we also ask which ones can call tools and how big their context is.
-// LM Studio's server is on 1234 by default, but its newer app (named Bionic.app) runs it on 1235, so check both and keep whichever answers.
+// LM Studio's server is on 1234 by default, but some LM Studio builds run it on 1235, so check both and keep whichever answers.
 export async function findLmStudio() {
   for (const port of [1234, 1235]) {
     const base = `http://localhost:${port}/v1`;
@@ -801,7 +798,7 @@ export const WIDE_WORDS = /\b(html|web ?page|website|site|game|browser|css|canva
 function systemPrompt(cwd, cfg, studio, mcp = [], lean = false) {
   const skills = loadSkills(cwd), servers = mcp.filter(s => s.status === "ready");
   let notes = "";
-  for (const f of ["MOLTRO.md", "BIONIC.md"]) try { notes = `\n\nProject notes from ${f}:\n` + fs.readFileSync(path.join(cwd, f), "utf8"); break; } catch {}
+  try { notes = "\n\nProject notes from MOLTRO.md:\n" + fs.readFileSync(path.join(cwd, "MOLTRO.md"), "utf8"); } catch {}
   const text = systemText(cwd, cfg, studio, servers, skills, notes);
   return lean ? text.split("\n").filter(l => !LEAN_DROP.some(d => l.startsWith(d))).join("\n") : text;
 }

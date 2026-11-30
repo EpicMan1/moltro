@@ -17,12 +17,12 @@
   .meta p{margin:0;color:#8f98aa}
 </style></head><body>
 <h1>MOLTRO // mascot concepts</h1>
-<p class="sub">Rendered with half-block characters (▀ ▄), the same trick a real terminal uses, so each one works as-is in Bionic.</p>
+<p class="sub">Rendered with half-block characters (▀ ▄), the same trick a real terminal uses, so each one works as-is in Moltro.</p>
 <div class="grid" id="grid"></div>
 <script>
 const M = [
  {name:"1 · Axolotl", accent:"#ff7eb6",
-  blurb:"A cyborg axolotl. Axolotls regrow their limbs, so it fits 'Bionic' and 'molt' nicely. One natural eye, one cyan cyber-eye.",
+  blurb:"A cyborg axolotl. Axolotls regrow their limbs, so it fits 'molt' nicely. One natural eye, one cyan cyber-eye.",
   pal:{g:"#ff7eb6",p:"#ffc2d9",W:"#ffffff",k:"#111111",c:"#00c8e0",C:"#b8fbff",m:"#e0558f"},
   px:["g..g........g..g",".gg..pppppp..gg.","g..pppppppppp..g",".g.pppppppppp.g.","..ppWWppppccpp..","..ppWkppppcCpp..","..pppppppppppp..","..ppppmmmmpppp..","...pppppppppp...","...pp.pppp.pp...","...pp......pp...","................"]},
  {name:"2 · Robo-moth", accent:"#ffb020",
@@ -60,7 +60,7 @@ document.getElementById("grid").innerHTML=M.map(m=>`
   <div class="term">
    <div class="px">${render(m)}</div>
    <div class="txt">
-    <div><b style="color:${m.accent}">BIONIC</b> <span class="dim">v0.1</span></div>
+    <div><b style="color:${m.accent}">MOLTRO</b> <span class="dim">v0.1</span></div>
     <div>Moltro is online.</div>
     <div class="dim">model · qwen3-coder:30b (ollama)</div>
     <div class="dim">cwd · ~/Desktop/Dead Reckoning</div>

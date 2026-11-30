@@ -19,8 +19,6 @@ Think "Claude Code, but for local models".
 
 NAMES (important, don't mix these up):
   - "Moltro" is simply the name of the harness: the app, the command, this folder.
-    It used to be called "Bionic". It was renamed so it isn't confused with LM Studio,
-    whose app on this Mac is now called Bionic.app.
   - The mascot is a tan folder named PHYELLES (pronounced like "files").
     Phyelles is the animated character in the top-left of the TUI. Phyelles is not
     the harness and not the model.
@@ -45,7 +43,7 @@ NAMES (important, don't mix these up):
   check.js        Self-test.
   package.json    name "moltro", bin "moltro" -> bin/moltro.js.
 
-User data lives in ~/.moltro/ (an old ~/.bionic folder is moved there automatically):
+User data lives in ~/.moltro/:
   config.json     settings: provider, model, effort, mode, API keys (file mode 0600)
   mcp.json        MCP servers to connect
   sessions/       saved conversations
@@ -55,7 +53,6 @@ User data lives in ~/.moltro/ (an old ~/.bionic folder is moved there automatica
 Per project (optional):
   .moltro/skills/  skills for that project only
   MOLTRO.md        project notes, added to the system prompt automatically
-                   (an older BIONIC.md is still read if MOLTRO.md doesn't exist)
 
 
 3. MODELS AND PROVIDERS
@@ -320,8 +317,7 @@ notification when done, and when they need approval or ask a question.
   - Test UI changes in a real pseudo-terminal, and use a throwaway HOME so you don't
     touch the user's real sessions, skills or stats.
   - Never print or move the API keys in ~/.moltro/config.json.
-  - The harness is "Moltro", the mascot is "Phyelles". Don't reintroduce the name
-    "Bionic" (except the migration code that moves old ~/.bionic data).
+  - The harness is "Moltro", the mascot is "Phyelles".
 
 LOOPS: small models sometimes get stuck repeating the same text (Inkling once wrote 3 CSS lines 530 times
 over 90 minutes). While a reply streams, Moltro checks the tool call being written, the answer and the

@@ -88,22 +88,6 @@ function sheet({scroll=0,face="read",sparkle=false}={}){
   if(sparkle) set(g,[[0,3,"Y"],[1,2,"Y"],[1,4,"Y"],[2,3,"Y"],[9,21,"Y"],[8,21,"Y"],[10,21,"Y"],[9,20,"Y"],[9,22,"Y"],[19,2,"Y"],[18,3,"Y"],[20,3,"Y"]]);
   return g;
 }
-// error: papers jam out of the folder at odd angles, red alert, sweat drop
-function jam(dx,flyRow){
-  const g=folder({face:"error",paper:null});
-  // two crooked sheets sticking out the top
-  const a=["II.....","IWWI...","IWtWWI.","IWWtWWI",".IWWWWI","..IWWWI"];
-  const b=[".....II","...IWWI",".IWWtWI","IWWtWWI","IWWWWI.","IWWWI.."];
-  stamp(g,a,1,4); stamp(g,b,2,13);
-  stamp(g,FRONT.slice(0,1),7,2); // re-draw front lip over them
-  // a loose page flying off to the side
-  stamp(g,["IIII","IWtI","IIII"],flyRow,19);
-  // alert mark + sweat drop
-  set(g,[[0,1,"R"],[0,2,"R"],[1,1,"R"],[1,2,"R"],[2,1,"R"],[2,2,"R"],[4,1,"R"],[4,2,"R"]]);
-  set(g,[[8,19,"C"],[9,19,"c"],[10,18,"c"],[10,19,"c"]]);
-  return shift(g,0,dx);
-}
-
 // thinking/done transition: sheet stays put while the folder slides down off it (dy grows) or back up (dy shrinks)
 function pulled(dy,folderFace="up",sheetFace="closed"){
   const g=blank();
@@ -116,7 +100,7 @@ function pulled(dy,folderFace="up",sheetFace="closed"){
   return g;
 }
 const EASE=[1,2,4,6,9,12,15,18,21];
-// error v2: the shredder. paper gets sucked down into the folder and comes out the bottom in strips
+// error: the shredder. paper gets sucked down into the folder and comes out the bottom in strips
 FACES.shock=[[9,7,"k"],[9,8,"w"],[10,7,"k"],[10,8,"k"],[9,15,"k"],[9,16,"w"],[10,15,"k"],[10,16,"k"],[12,11,"n"],[12,12,"n"],[13,11,"n"],[13,12,"n"]];
 FACES.sad=[[10,8,"k"],[11,7,"k"],[11,8,"k"],[10,15,"k"],[11,15,"k"],[11,16,"k"],[13,10,"n"],[12,11,"n"],[12,12,"n"],[13,13,"n"]];
 function shred(top,face,{dx=0,strip=null,tear=null}={}){
@@ -160,9 +144,7 @@ const makeF=()=>({
     intro:[[sheet({face:"closed"}),220], ...[...EASE].reverse().map(dy=>[pulled(dy,"blink"),55]), [pulled(0,"blink"),140],
            ...[1,2,3,4,5].map(p=>[folder({face:"blink",paper:p}),70])],
     frames:[[folder({face:"happy"}),380],[shift(folder({face:"happy"}),-1,0),380]]},
-  "error · v1 paper jam":{desc:"Pages wedge out crooked, one flies off, X eyes, sweat drop, red alert. The folder shakes.",
-    frames:[[jam(-1,3),90],[jam(1,4),90],[jam(-1,5),90],[jam(1,6),90],[jam(0,7),600]]},
-  "error · v2 shredder":{desc:"The page gets sucked in, the folder rattles like a shredder, strips fall out the bottom, then a sad face and a tear.",
+  error:{desc:"The page gets sucked in, the folder rattles like a shredder, strips fall out the bottom, then a sad face and a tear.",
     frames:SHRED},
   stopped:{desc:"Esc: a startled ! on the page, the folder snaps back up over it, a bounce, then a sheepish side-eye and a sweat drop.",
     frames:stoppedFrames()},
@@ -197,7 +179,7 @@ export const MASCOT={
   idle:{frames:pre(F.idle.frames)},
   thinking:{intro:pre(F.thinking.intro),frames:pre(F.thinking.frames)},
   done:{intro:pre(F.done.intro),frames:pre(F.done.frames)},
-  error:{frames:pre(F["error · v2 shredder"].frames)},
+  error:{frames:pre(F.error.frames)},
   stopped:{frames:pre(F.stopped.frames)},
 };
 
@@ -214,7 +196,7 @@ export function toCells(grid,pal=FPAL){
   return toCellGrid(grid).map(row=>row.map(ch=>pal[ch]?`${ESC}48;2;${hex(pal[ch])}m `:`${ESC}49m `).join("")+`${ESC}0m`);
 }
 export const MASCOT_CELLS=Object.fromEntries(Object.entries(MASCOT).map(([k])=>{
-  const G=F_CELLS, src={idle:G.idle.frames,thinking:G.thinking.frames,done:G.done.frames,error:G["error · v2 shredder"].frames,stopped:G.stopped.frames}[k];
+  const G=F_CELLS, src={idle:G.idle.frames,thinking:G.thinking.frames,done:G.done.frames,error:G.error.frames,stopped:G.stopped.frames}[k];
   const intro={thinking:G.thinking.intro,done:G.done.intro}[k];
   const cv=list=>(list||[]).map(([g,ms])=>[toCells(g),ms]);
   return [k,{intro:cv(intro),frames:cv(src)}];

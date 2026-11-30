@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>Bionic CLI concepts</title>
+<html><head><meta charset="utf-8"><title>Moltro CLI concepts</title>
 <style>
   :root{--bg:#0c0e13;--fg:#d6dae3;--dim:#6b7385;--mute:#454c5c;--tan:#ebb865;--tanL:#f8d892;--paper:#fbf8ef;--grn:#7ee787;--red:#ff7b72;--blu:#79c0ff;--pur:#d2a8ff;--line:#2a2f3c}
   body{margin:0;background:#07080b;color:#cfd6e4;font:14px/1.45 -apple-system,system-ui,sans-serif;padding:36px 40px}
@@ -28,7 +28,7 @@
   .slotbtn.on{color:var(--tan);border-color:var(--tan)}
   .cursor{background:var(--tan);color:var(--bg)}
 </style></head><body>
-<h1>BIONIC <span>// CLI concepts</span></h1>
+<h1>MOLTRO <span>// CLI concepts</span></h1>
 <p class="sub">Six layouts with the folder as Moltro: two Classic, three Cockpit, one Minimal. Each one is drawn on a real character grid (13px Menlo, 18px lines), so anything shown here can be drawn by an actual terminal. The mascots are live: thinking, error v2 and idle.</p>
 
 <!-- ============ A: CLASSIC ============ -->
@@ -39,8 +39,8 @@
   <p>Input is a rounded box, and a one-line status bar sits under it.</p>
   <span class="tag">familiar</span><span class="tag">scrolls naturally</span><span class="tag">easy to build</span>
  </div>
- <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
- <div class="term"><div class="box row" style="border-color:var(--tan)"><canvas data-anim="thinking" data-intro="1"></canvas><span>   <span class="w b">BIONIC</span> <span class="dim">v0.1</span>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>moltro — ~/Desktop/Dead Reckoning</b></div>
+ <div class="term"><div class="box row" style="border-color:var(--tan)"><canvas data-anim="thinking" data-intro="1"></canvas><span>   <span class="w b">MOLTRO</span> <span class="dim">v0.1</span>
    <span class="tanL">Moltro</span> <span class="dim">is reading…</span>
 
    <span class="dim">model  </span> qwen3-coder:30b <span class="mute">· ollama</span>
@@ -76,8 +76,8 @@
   <p>Shown in the <b>done</b> state: the page files back in, then the happy hop.</p>
   <span class="tag">plan checklist</span><span class="tag">collapsed tools</span><span class="tag">less noise</span>
  </div>
- <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
- <div class="term"><div class="box row" style="border-color:var(--tan);gap:6px"><canvas data-anim="done" data-intro="1"></canvas><span>   <span class="w b">BIONIC</span> <span class="dim">v0.1</span>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>moltro — ~/Desktop/Dead Reckoning</b></div>
+ <div class="term"><div class="box row" style="border-color:var(--tan);gap:6px"><canvas data-anim="done" data-intro="1"></canvas><span>   <span class="w b">MOLTRO</span> <span class="dim">v0.1</span>
    <span class="tanL">Moltro</span> <span class="grn">finished ✓</span>
 
    <span class="dim">ollama   </span> <span class="grn">●</span> qwen3-coder:30b
@@ -117,7 +117,7 @@
   <p>Shown in the error state: the shredder plays while the failing tool call is in red.</p>
   <span class="tag">always-on mascot</span><span class="tag">dashboard feel</span><span class="tag">needs 100+ cols</span>
  </div>
- <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>moltro — ~/Desktop/Dead Reckoning</b></div>
  <div class="term" style="padding:0"><div class="row"><div style="padding:14px 16px 14px 18px"><canvas data-anim="error"></canvas>
 <span class="w b">MOLTRO</span>  <span class="red">● error</span>
 <span class="dim">bash exited 1</span>
@@ -172,7 +172,7 @@
   <p style="margin-top:12px">The middle rail slot changes with the task. Try it:</p>
   <button class="slotbtn on" data-slot="plan">plan</button> <button class="slotbtn" data-slot="act">activity</button>
  </div>
- <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>moltro — ~/Desktop/Dead Reckoning</b></div>
  <div class="term" style="padding:0"><div style="padding:8px 18px;border-bottom:1px solid var(--line)"><span class="grn">●</span> <span class="dim">ollama</span> <span class="w">qwen3-coder:30b</span>   <span class="grn">●</span> <span class="dim">lm studio</span> <span class="dim">deepseek-r1:14b</span>  <span class="mute">│</span>  <span class="dim">~/Desktop/Dead Reckoning</span>    <span class="mute">#14</span></div><div class="row"><div style="padding:14px 18px;flex:1;display:flex;flex-direction:column;align-self:stretch"><div><span class="tan b">❯</span> <span class="w">the enemies just walk straight at you, make them smarter</span>
 
 <span class="tan">●</span> <span class="w b">Grep</span><span class="dim">("chase|pursue", src/)</span>
@@ -223,7 +223,7 @@
   <p style="margin-top:12px">The rail shows the plan when Moltro made one, and recent activity when it didn't. Preview both:</p>
   <button class="slotbtn on" data-slot="plan">plan</button> <button class="slotbtn" data-slot="act">activity</button>
  </div>
- <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>moltro — ~/Desktop/Dead Reckoning</b></div>
  <div class="term" style="padding:0"><div style="padding:8px 18px;border-bottom:1px solid var(--line)"><span class="grn">●</span> <span class="w">qwen3-coder:30b</span></div><div class="row"><div style="padding:14px 18px;flex:1;display:flex;flex-direction:column;align-self:stretch"><div><span class="tan b">❯</span> <span class="w">the enemies just walk straight at you, make them smarter</span>
 
 <span class="tan">●</span> <span class="w b">Grep</span><span class="dim">("chase|pursue", src/)</span>
@@ -267,8 +267,8 @@
   <p>The big Moltro only shows up for moments that matter, like startup, done and error.</p>
   <span class="tag">quiet</span><span class="tag">max screen for code</span><span class="tag">fast</span>
  </div>
- <div class="win"><div class="bar"><i></i><i></i><i></i><b>bionic — ~/Desktop/Dead Reckoning</b></div>
- <div class="term"><div class="row"><canvas data-mini="1"></canvas><span>  <span class="w b">bionic</span> <span class="dim">· qwen3-coder:30b · ollama · ~/Desktop/Dead Reckoning</span>
+ <div class="win"><div class="bar"><i></i><i></i><i></i><b>moltro — ~/Desktop/Dead Reckoning</b></div>
+ <div class="term"><div class="row"><canvas data-mini="1"></canvas><span>  <span class="w b">moltro</span> <span class="dim">· qwen3-coder:30b · ollama · ~/Desktop/Dead Reckoning</span>
   <span class="dim">Moltro is idle.</span> <span class="mute">ctx 12% · effort medium</span>
 </span></div>
 <span class="mute">──────────────────────────────────────────────────────────────────────────────────────────────────────────</span>
@@ -285,7 +285,7 @@
    <span class="w">/effort  </span>   <span class="dim">low · medium · high · max  (thinking budget)</span>
    <span class="w">/model   </span>   <span class="dim">switch model · ollama + lm studio, auto-detected</span>
    <span class="w">/clear   </span>   <span class="dim">start a fresh conversation</span>
-   <span class="w">/init    </span>   <span class="dim">write BIONIC.md with notes about this project</span>
+   <span class="w">/init    </span>   <span class="dim">write MOLTRO.md with notes about this project</span>
    <span class="w">/undo    </span>   <span class="dim">revert Moltro's last file change</span>
    <span class="w">/mascot  </span>   <span class="dim">big · small · off</span>
    <span class="w">/help    </span>   <span class="dim">all commands and shortcuts</span>
