@@ -68,7 +68,8 @@ Self-test: `node check.js`. Settings and chats live in `~/.moltro/`.
 | `moltro/bin/moltromedia.js`, `moltro/media.js` | The media studio |
 | `moltro/skills/` | The built-in skills |
 | `moltro/general knowledge and purpose.txt` | The full technical guide: read this to change the code |
-| `*.html`, `*.png`, `folder.js` | Early design concepts and sprite sheets |
+| `screenshots/` | The screenshots above |
+| `cli.html`, `sprites.html`, `sprites.png`, `folder.js` | Early design concepts and the sprite sheet |
 
 ## License
 
