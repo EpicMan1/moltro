@@ -19,7 +19,9 @@ import { loadSkills, saveSkill } from "./skills.js";
 }
 
 // Both speak the OpenAI chat-completions API.
-export const PROVIDERS = { ollama: "http://localhost:11434/v1", lmstudio: "http://localhost:1234/v1" };
+// llamacpp: Prism's llama.cpp build in ~/.moltro/llama.cpp, which Moltro starts (see startServices) to serve every GGUF in its models folder
+export const PROVIDERS = { ollama: "http://localhost:11434/v1", lmstudio: "http://localhost:1234/v1", llamacpp: "http://localhost:1234/v1" };
+export const PROVIDER_NAMES = { ollama: "Ollama", lmstudio: "LM Studio", llamacpp: "llama.cpp" };
 
 const CONFIG_PATH = path.join(os.homedir(), ".moltro", "config.json");
 const DEFAULTS = { model: null, provider: null, effort: "medium", mode: "auto-edit", contextWindow: 32768 };
@@ -37,15 +39,18 @@ export function saveConfig(cfg) {
 export async function findLmStudio() {
   for (const port of [1234, 1235]) {
     const base = `http://localhost:${port}/v1`;
-    try { if ((await fetch(base + "/models", { signal: AbortSignal.timeout(800) })).ok) return (PROVIDERS.lmstudio = base); } catch {}
+    try { const r = await fetch(base + "/models", { signal: AbortSignal.timeout(800) }); if (r.ok && !isLlama(await r.json())) return (PROVIDERS.lmstudio = base); } catch {} // 1234 may be Moltro's llama.cpp
   }
 }
 // Whether a model is in memory, and loading / unloading it. Ollama: /api/ps and keep_alive. LM Studio: its REST API.
 const serverRoot = p => PROVIDERS[p].replace(/\/v1$/, "");
 const postJson = (url, body, ms) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
 const failed = async (r, what) => { if (!r.ok) { let m = ""; try { const j = await r.json(); m = j.error?.message || j.error || ""; } catch {} throw new Error(`${what} failed (${r.status})${m ? ": " + m : ""}`); } };
+const isLlama = j => !!j.data?.some(m => m.owned_by === "llamacpp");
+const llamaStatus = async model => (await (await fetch(serverRoot("llamacpp") + "/models", { signal: AbortSignal.timeout(2000) })).json()).data?.find(m => m.id === model)?.status;
 export async function isLoaded(provider, model) { // true / false, or null when the server can't tell
   try {
+    if (provider === "llamacpp") { const s = await llamaStatus(model); return s ? s.value === "loaded" : null; }
     if (provider === "ollama") {
       const j = await (await fetch(serverRoot("ollama") + "/api/ps", { signal: AbortSignal.timeout(2000) })).json();
       return !!j.models?.some(m => [m.name, m.model].some(x => x === model || x === model + ":latest"));
@@ -57,10 +62,21 @@ export async function isLoaded(provider, model) { // true / false, or null when 
 }
 export async function loadModel(provider, model, ctx) { // ctx: LM Studio context length to load with (its own default is often 4-8k)
   if (provider === "ollama") return failed(await postJson(serverRoot("ollama") + "/api/generate", { model, keep_alive: "30m" }, 300000), "Loading");
+  if (provider === "llamacpp") { // the router answers at once and loads in the background: wait until it's in
+    await failed(await postJson(serverRoot("llamacpp") + "/models/load", { model }, 30000), "Loading");
+    for (let i = 0; i < 600; i++) {
+      const s = await llamaStatus(model);
+      if (s?.value === "loaded") return;
+      if (s?.value !== "loading") throw new Error("llama.cpp couldn't load it (see ~/.moltro/services.log)");
+      await new Promise(r => setTimeout(r, 500));
+    }
+    throw new Error("llama.cpp took over 5 minutes to load it");
+  }
   await failed(await postJson(serverRoot("lmstudio") + "/api/v1/models/load", { model, ...(ctx && { context_length: ctx }) }, 300000), "Loading");
 }
 export async function unloadModel(provider, model) {
   if (provider === "ollama") return failed(await postJson(serverRoot("ollama") + "/api/generate", { model, keep_alive: 0 }, 30000), "Unloading");
+  if (provider === "llamacpp") return failed(await postJson(serverRoot("llamacpp") + "/models/unload", { model }, 30000), "Unloading");
   // LM Studio can hold several copies (instances) of one model; unload them all
   const j = await (await fetch(serverRoot("lmstudio") + "/api/v1/models", { signal: AbortSignal.timeout(5000) })).json();
   const ids = j.models?.find(m => m.key === model)?.loaded_instances?.map(i => i.id || i.identifier).filter(Boolean) || [];
@@ -103,11 +119,12 @@ export function repeatingLines(s) {
 // What's in memory on each server, for the rail: [{ provider, id, name, bytes }]
 export async function loadedModels() {
   const get = (p, url) => fetch(serverRoot(p) + url, { signal: AbortSignal.timeout(1500) }).then(r => r.json());
-  const [lms, oll] = await Promise.all([
+  const [lms, oll, llama] = await Promise.all([
     get("lmstudio", "/api/v1/models").then(j => (j.models || []).filter(m => m.loaded_instances?.length).map(m => ({ provider: "lmstudio", id: m.key, name: m.display_name || m.key, bytes: m.size_bytes || 0 }))).catch(() => []),
     get("ollama", "/api/ps").then(j => (j.models || []).map(m => ({ provider: "ollama", id: m.name, name: m.name, bytes: m.size_vram || m.size || 0 }))).catch(() => []),
+    get("llamacpp", "/models").then(j => isLlama(j) ? j.data.filter(m => m.status?.value === "loaded").map(m => ({ provider: "llamacpp", id: m.id, name: m.id, bytes: 0 })) : []).catch(() => []), // bytes: measured by its process (pollMem)
   ]);
-  return [...lms, ...oll];
+  return [...lms, ...oll, ...llama];
 }
 
 // A model's own recommended sampling, as its maker ships it: GGUF files carry general.sampling.* (temp, top_k, top_p, min_p),
@@ -159,7 +176,13 @@ export async function listModels() {
     try {
       const j = await (await fetch(base + "/models", { signal: AbortSignal.timeout(1500) })).json();
       // caps: what the model can take in or do, shown as [images] [audio] [tools] [thinking]. null = the server didn't say.
-      const models = (j.data || []).filter(m => !/embed/i.test(m.id)).map(m => ({ provider, id: m.id, tools: null, caps: null, ctx: null }));
+      // owned_by: each model under its own server (LM Studio's slot falls back to 1234 even when that's llama.cpp)
+      const models = (j.data || []).filter(m => !/embed/i.test(m.id) && (provider === "llamacpp") === (m.owned_by === "llamacpp")).map(m => ({ provider, id: m.id, tools: null, caps: null, ctx: null }));
+      if (provider === "llamacpp") for (const m of models) { // what it takes in, the context the router loads it with, and whether it's in
+        const x = j.data.find(d => d.id === m.id), a = x.status?.args || [];
+        m.caps = [...(x.architecture?.input_modalities?.includes("image") ? ["images"] : []), "tools"];
+        m.ctx = +a[a.indexOf("--ctx-size") + 1] || x.context_length || null; m.loaded = x.status?.value === "loaded";
+      }
       const opt = { signal: AbortSignal.timeout(3000) };
       if (provider === "ollama") try { // the same model under two names (a tag and its hf.co path): keep the shorter name. Also which are loaded.
         const [tags, ps] = await Promise.all(["/api/tags", "/api/ps"].map(async p => (await fetch(base.replace("/v1", p), opt)).json()));
@@ -821,7 +844,7 @@ export const EFFORT_TEXT = {
 };
 function systemText(cwd, cfg, studio, servers, skills, notes) {
   return `You are Moltro, the coding agent of the Moltro harness: a terminal app for local AI models, running on the user's own computer.
-The AI model running you right now is ${cfg.model}, served locally by ${cfg.provider === "lmstudio" ? "LM Studio" : "Ollama"}. If the user asks what model or AI you are, say you're ${cfg.model} running in the Moltro harness. (The user can switch models with /model; this line always shows the current one.)
+The AI model running you right now is ${cfg.model}, served locally by ${PROVIDER_NAMES[cfg.provider] || cfg.provider}. If the user asks what model or AI you are, say you're ${cfg.model} running in the Moltro harness. (The user can switch models with /model; this line always shows the current one.)
 Today is ${today()}. Your training data ends well before today, so newer things exist that you don't know about (models, library versions, products, news). Never assume the latest thing you remember is still the latest. When something might have changed, search for it, put the current year in search queries, and trust dated, recent sources over your memory.
 Working directory: ${cwd}
 ${MACHINE}
@@ -1070,7 +1093,7 @@ export class Agent {
         let j; try { j = JSON.parse(line.slice(5)); } catch { continue; }
         if (j.error) {
           const msg = String(j.error.message || j.message || j.error);
-          throw new Error(/context length|tokens to keep/i.test(msg) ? `${this.cfg.model} ran out of room: the chat doesn't fit in the context it was loaded with${this.window ? ` (${this.window} tokens)` : ""}. Reload it with a bigger context (Moltro asks LM Studio for 128k when it loads a model), or /compact or /handoff.` : `${this.cfg.provider === "lmstudio" ? "LM Studio" : "Ollama"}: ${msg.slice(0, 300)}`);
+          throw new Error(/context length|tokens to keep/i.test(msg) ? `${this.cfg.model} ran out of room: the chat doesn't fit in the context it was loaded with${this.window ? ` (${this.window} tokens)` : ""}. Reload it with a bigger context (Moltro asks LM Studio for 128k when it loads a model), or /compact or /handoff.` : `${PROVIDER_NAMES[this.cfg.provider] || this.cfg.provider}: ${msg.slice(0, 300)}`);
         }
         if (j.usage) { usage = j.usage; this.lastTokens = (j.usage.prompt_tokens || 0) + (j.usage.completion_tokens || 0); }
         if (j.timings?.predicted_per_second) this.tps = j.timings.predicted_per_second;

@@ -8,7 +8,7 @@ import path from "node:path";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import http from "node:http";
 import crypto from "node:crypto";
-import { Agent, startPowerLog, powerInfo, loadConfig, saveConfig, listModels, webKey, studioKinds, openInBrowser, splitThink, stopProcesses, PROVIDERS, STUDIO, findLmStudio, isLoaded, loadModel, unloadModel, loadedModels, cleanTerm } from "../agent.js";
+import { Agent, startPowerLog, powerInfo, loadConfig, saveConfig, listModels, webKey, studioKinds, openInBrowser, splitThink, stopProcesses, PROVIDERS, PROVIDER_NAMES, STUDIO, findLmStudio, isLoaded, loadModel, unloadModel, loadedModels, cleanTerm } from "../agent.js";
 import { MASCOT, MASCOT_CELLS } from "../sprites.js";
 import { E, rgb, fg, bgc, strip, cw, width, fit, wrap, clip, secs, thumbLines as thumbPixels, clipboardImageRaw } from "../tui.js";
 import { McpServer, loadMcpConfig, MCP_CONFIG } from "../mcp.js";
@@ -223,7 +223,7 @@ function modelItems(list, cur) { // cur: the model in use (the reviewer, for tha
   const fastest = Math.max(1, ...list.map(m => med(sp.get(m.provider + "|" + m.id)) || 0));
   const row = m => { const t = med(sp.get(m.provider + "|" + m.id)), now = cur && m.id === cur.id && m.provider === cur.provider;
     return { label: m.id, value: m, hint: (m.loaded ? C.grn("●") : " ") + " " + (t ? hue(Math.min(1, t / fastest))(String(Math.round(t)).padStart(3) + " tok/s") : C.mute("not tried")) + C.mute(" · ") + C.w(kctx(m.ctx).padStart(5)) + C.dim(" ctx") + (m.caps?.length ? "   " + capTags(m) : "") + (now ? C.tan("  ← now") : "") }; };
-  return ["ollama", "lmstudio"].flatMap(p => { const g = list.filter(m => m.provider === p); return g.length ? [{ header: true, label: p === "ollama" ? "Ollama" : "LM Studio" }, ...g.map(row)] : []; });
+  return Object.keys(PROVIDER_NAMES).flatMap(p => { const g = list.filter(m => m.provider === p); return g.length ? [{ header: true, label: p === "llamacpp" ? "llama.cpp · connected" : PROVIDER_NAMES[p] }, ...g.map(row)] : []; });
 }
 const capTags = (m, thinkingOff = false) => ["images", "audio", "tools", "thinking"].filter(c => m.caps?.includes(c)).map(c => C.mute("[") + (c === "thinking" && thinkingOff ? C.tan("thinking-off") : C.dim(c)) + C.mute("]")).join(" ");
 
@@ -550,6 +550,7 @@ async function pollMem() {
   if (voice.state === "ready") list.push({ provider: "voice", id: "voxtral", name: "Voxtral (voice)", bytes: voice.bytes });
   const procs = ps.split("\n").map(l => /^\s*(\d+)\s+(\d+)\s+(.*)/.exec(l)).filter(Boolean), media = new Set();
   for (const [, pid, rss, cmd] of procs) { const hit = MEDIA_PROCS.find(([re]) => re.test(cmd)); if (hit) { media.add(pid); list.push({ provider: "media", id: `${hit[1]} ${pid}`, name: hit[1], bytes: rss * 1024, pid, how: hit[2], jobs: hit[3] }); } }
+  for (const m of list) if (m.provider === "llamacpp") m.pid = procs.find(p => p[3].includes(`--alias ${m.id} `))?.[1]; // the router runs each model in a process of its own
   const lms = list.filter(m => m.provider === "lmstudio"), oll = list.filter(m => m.provider === "ollama"), own = list.filter(m => m.pid);
   if (list.length && (memTick++ % 5 === 0 || list.some(m => !measured.has(mkey(m))))) { // every 15s, or a newly loaded model
     const [a, b, c] = await Promise.all([lmsFootprints(lms), ollamaFootprints(oll, list.some(m => m.provider === "voice")), topMem(own.map(m => m.pid))]);
@@ -559,7 +560,7 @@ async function pollMem() {
   for (let i = list.length - 1; i >= 0; i--) if (list[i].provider === "media" && list[i].bytes < 2 ** 30) list.splice(i, 1); // an idle generator (under 1 GB) isn't listed
   const page = +(/page size of (\d+)/.exec(vm)?.[1] || 16384), pages = k => +(new RegExp(`${k}:\\s+(\\d+)`).exec(vm)?.[1] || 0) * page;
   const used = Math.min(MEM_TOTAL, pages("Anonymous pages") - pages("Pages purgeable") + pages("Pages wired down") + pages("Pages occupied by compressor"));
-  const apps = Math.min(used, procs.reduce((n, [, pid, rss, cmd]) => !media.has(pid) && !/\.lmstudio\/|LM Studio|ollama/i.test(cmd) ? n + rss * 1024 : n, 0));
+  const apps = Math.min(used, procs.reduce((n, [, pid, rss, cmd]) => !media.has(pid) && !/\.lmstudio\/|LM Studio|ollama|\.moltro\/llama\.cpp\//i.test(cmd) ? n + rss * 1024 : n, 0));
   const models = list.length ? used - apps : 0;
   const gone = new Set(loadedList.filter(m => m.unloading).map(mkey));
   mem = { free: MEM_TOTAL - used, models, apps: used - models };
@@ -1022,7 +1023,7 @@ const syncCaps = () => {
 };
 function useModel(m, load) {
   Object.assign(cfg, { model: m.id, provider: m.provider }); saveConfig(cfg); syncCaps(); render(); warm(load);
-  note(`Using ${m.id} (${m.provider === "lmstudio" ? "LM Studio" : "Ollama"}).${m.tools === false ? " Heads up: this model can't use tools, so it can only chat." : ""}`, "tan");
+  note(`Using ${m.id} (${PROVIDER_NAMES[m.provider]}).${m.tools === false ? " Heads up: this model can't use tools, so it can only chat." : ""}`, "tan");
 }
 async function command(line) {
   const [cmd, ...rest] = line.split(/\s+/), arg = rest.join(" ");
@@ -1800,13 +1801,17 @@ async function waitUp(url, secsMax) { for (let i = 0; i < secsMax; i++) { if (aw
 // ponytail: the launcher and lms paths match this Mac's setup; if they move, Moltro just won't auto-start that piece.
 const LAUNCHER = path.join(os.homedir(), "Desktop/3D and AI/ComfyUI/Start ComfyUI.command"); // starts ComfyUI + Studio (+ Ollama), same as Mission Control
 const LMS = path.join(os.homedir(), ".lmstudio/bin/lms");
+// Prism's llama.cpp build (runs Bonsai's ternary GGUFs, which Ollama can't read). In router mode it serves every GGUF in models/
+// (a folder per model, with its mmproj beside it) and loads one only when it's first used.
+// --sleep-idle-seconds: a model unused for 30 minutes leaves memory, like Ollama's keep_alive.
+const LLAMA = path.join(os.homedir(), ".moltro/llama.cpp");
 function detach(cmd, args, env = {}) {
   fs.mkdirSync(path.join(os.homedir(), ".moltro"), { recursive: true });
   const log = fs.openSync(path.join(os.homedir(), ".moltro/services.log"), "a");
   spawn(cmd, args, { detached: true, stdio: ["ignore", log, log], env: { ...process.env, ...env } }).unref(); // keeps running after Moltro quits, for your other apps too
 }
 async function startServices() {
-  const [ollama, comfy, studio, lms] = await Promise.all([up(PROVIDERS.ollama + "/models"), up("http://127.0.0.1:8188/"), up(STUDIO + "/api/tools"), findLmStudio()]);
+  const [ollama, comfy, studio, lms, llama] = await Promise.all([up(PROVIDERS.ollama + "/models"), up("http://127.0.0.1:8188/"), up(STUDIO + "/api/tools"), findLmStudio(), up(PROVIDERS.llamacpp + "/models")]);
   const started = [];
   if ((!comfy || !studio) && fs.existsSync(LAUNCHER)) { detach("/bin/zsh", [LAUNCHER], { MC_OPEN_TARGET: "none" }); started.push("ComfyUI + Studio"); }
   if (!ollama) { // the launcher would start it too, but not until ComfyUI is up; start it now
@@ -1814,6 +1819,10 @@ async function startServices() {
     started.push("Ollama");
   }
   if (!lms && fs.existsSync(LMS)) { detach(LMS, ["server", "start"]); started.push("LM Studio"); }
+  if (!llama && fs.existsSync(path.join(LLAMA, "llama-server"))) {
+    detach(path.join(LLAMA, "llama-server"), ["--host", "127.0.0.1", "--port", new URL(PROVIDERS.llamacpp).port, "--models-dir", path.join(LLAMA, "models"), "--models-max", "1", "-ngl", "99", "-c", "131072", "--min-p", "0", "--sleep-idle-seconds", "1800"]);
+    started.push("llama.cpp");
+  }
   return started;
 }
 // Is the current model in memory? Polled, so the top-left dot turns red when it's unloaded (/unload, an idle timeout, or the server itself).
@@ -1844,7 +1853,7 @@ agent.ensureLoaded = async force => {
 // unless all is set (opening a saved chat): then whichever model it used is loaded right away, LM Studio too.
 async function warm(all) {
   modelState = "unknown"; checkLoaded();
-  if (!cfg.model) return;
+  if (!cfg.model || cfg.provider === "llamacpp") return; // llama.cpp loads it with the first message (ensureLoaded)
   if (cfg.provider === "lmstudio") {
     const m = cfg.model, info = async () => { try { return (await (await fetch(PROVIDERS.lmstudio.replace(/\/v1$/, "/api/v0/models"), { signal: AbortSignal.timeout(3000) })).json()).data?.find(x => x.id === m); } catch { return null; } };
     let x = await info();
@@ -1916,6 +1925,7 @@ const setStatus = (t, color = "dim") => { status.text = t; status.color = color;
 const started = await startServices();
 if (started.length) setStatus(`Starting ${started.join(", ")} in the background…`);
 if (started.includes("Ollama")) await waitUp(PROVIDERS.ollama + "/models", 25);
+if (started.includes("llama.cpp")) await waitUp(PROVIDERS.llamacpp + "/models", 10);
 if (started.includes("LM Studio")) { for (let i = 0; i < 15 && !(await findLmStudio()); i++) await new Promise(r => setTimeout(r, 1000)); }
 models = await listModels();
 const saved = models.find(m => m.id === cfg.model && m.provider === cfg.provider);
