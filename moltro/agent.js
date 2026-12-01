@@ -170,6 +170,7 @@ export async function listModels() {
       if (provider === "ollama") await Promise.all(models.map(async m => {
         try {
           const s = await (await fetch(base.replace("/v1", "/api/show"), { method: "POST", body: JSON.stringify({ model: m.id }), ...opt })).json();
+          if (s.error) return; // Ollama couldn't read the model: its caps are unknown, not "none"
           m.caps = (s.capabilities || []).map(c => OLLAMA_CAPS[c]).filter(Boolean);
           m.ctx = Object.entries(s.model_info || {}).find(([k]) => k.endsWith(".context_length"))?.[1] || null;
           m.params = parseFloat(s.details?.parameter_size) || null; m.family = s.details?.family || ""; m.ownSampling = /\btemperature\b/.test(s.parameters || ""); const ot = /\btemperature\s+([\d.]+)/.exec(s.parameters || ""); m.ownTemp = ot ? +ot[1] : null;
