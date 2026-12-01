@@ -995,6 +995,7 @@ export class Agent {
 
   // Every tool the model is offered right now: Moltro's own plus each ready MCP server's.
   toolDefs() {
+    if (this.modelInfo?.tools === false && this.modelInfo.id === this.cfg.model) return []; // chat-only model: Ollama refuses any request that offers tools
     const own = TOOLS.filter(t => (t.function.name !== "web_search" || webKey(this.cfg)) && (t.function.name !== "generate" || this.studio?.length));
     const mcp = this.mcp.filter(s => s.status === "ready").flatMap(s => s.tools.map(t => ({ type: "function", function: {
       name: mcpFnName(s.name, t.name), description: `[${s.name}] ${(t.description || "").slice(0, 1000)}`,
