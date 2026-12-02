@@ -1014,7 +1014,9 @@ const setLean = () => { const m = agent.modelInfo; agent.lean = !!((m?.params &&
 const autoSeeing = () => models.filter(x => x.caps?.includes("images")).sort((a, b) => (b.loaded === true) - (a.loaded === true) || (a.params || a.bytes / 1e9 || 999) - (b.params || b.bytes / 1e9 || 999))[0];
 const syncCaps = () => {
   const m = models.find(m => m.id === cfg.model && m.provider === cfg.provider);
-  agent.caps = m?.caps ?? null; agent.window = m?.ctx || cfg.contextWindow; agent.modelInfo = m || null; setLean();
+  // same model (e.g. after /vision-model): keep the context warm() read from the server; the listed ctx is the model's maximum
+  const same = m && agent.modelInfo?.id === m.id && agent.modelInfo.provider === m.provider;
+  agent.caps = m?.caps ?? null; if (!same) agent.window = m?.ctx || cfg.contextWindow; agent.modelInfo = m || null; setLean();
   // a model that can't see borrows the eyes of one that can (screenshots, tool images, pictures you attach): the /vision-model
   // pick, "none" for nobody, or (never set) one that can see: already loaded if any, else the smallest
   const iv = cfg.visionModel, pick = iv === "none" ? null : iv ? models.find(x => x.id === iv.id && x.provider === iv.provider) || { ...iv, caps: [] } : autoSeeing();
