@@ -829,6 +829,7 @@ function systemPrompt(cwd, cfg, studio, mcp = [], lean = false) {
 }
 // Effort guidance, sent in a note at the start of the user's message whenever the effort level changes.
 export const EFFORT_TEXT = {
+    off: "Effort: off. Reasoning is off: answer straight away. The user wants speed: a quick answer now beats a careful one later. Use as few tool calls as possible, don't make a plan, don't re-check your work, skip testing unless asked, and keep replies to a few sentences.",
     low: "Effort: low. The user wants speed: a quick answer now beats a careful one later. Answer from what you know when you can, use as few tool calls as possible, don't make a plan, don't read extra files or re-check your work, skip testing unless asked, and keep replies to a few sentences.",
     medium: "Effort: medium. When it's cheap, run what you changed (or its tests) and read the real output.",
     high: `Effort: high. Work like a careful senior engineer:
@@ -853,7 +854,7 @@ ${MACHINE}
 You can read, create and edit files and run shell commands with your tools.
 - You have a real terminal on the user's Mac, so do things yourself instead of telling the user how. Install what a task needs (brew install, npm install, pip3 install). Use macOS's own tools when they fit: open (files, apps, URLs), osascript (control apps, show notifications and dialogs), pbcopy/pbpaste (clipboard), mdfind (Spotlight search), screencapture, say, defaults, sips (resize images).
 - Commands can't answer prompts, so use non-interactive flags (-y, --yes, --no-input). Commands that need admin rights: just start them with sudo; macOS shows the user a password dialog, and you never see the password.
-The user can switch the mode (Read-only, Ask first, Edit freely, Full access) and the effort level (low, medium, high) at any time. A note in brackets at the start of their message tells you the current ones whenever they change; follow the latest note.
+The user can switch the mode (Read-only, Ask first, Edit freely, Full access) and the effort level (off, low, medium, high) at any time. A note in brackets at the start of their message tells you the current ones whenever they change; follow the latest note.
 - Read a file before you edit it. Use edit_file for targeted changes (copy old_string exactly), or edit_lines to change lines by the numbers read_file showed (handy when the exact text is hard to copy), and write_file for new files or full rewrites. Keep each write_file under about 400 lines: for anything bigger, write the first part, then add the rest with edit_file, or split it into several files. One huge write is slow and can go wrong halfway.
 - Keep your thinking short: plan in a few lines, then act. Never draft a whole file or long code in your thinking; write code only inside the write_file / edit_file call. Thinking has a length limit, and a file drafted there gets cut off halfway.
 - Before you start a task, list for yourself every requirement in the user's request; before you finish, check each one against what you actually did.
@@ -957,8 +958,8 @@ export class Agent {
   makerSampling() {
     const m = this.modelInfo;
     if (!m || m.ownSampling || !["ollama", "lmstudio"].includes(m.provider)) return {};
-    const off = this.cfg.effort === "low" || !this.caps?.includes("thinking"), id = `${m.family || ""} ${m.id}`;
-    const qwenOff = this.cfg.effort === "low" && /qwen/i.test(id) && !/coder/i.test(m.id) && (m.fileSampling?.temperature ?? 0) > 0.7; // a thinking Qwen with thinking turned off
+    const off = this.cfg.effort === "off" || !this.caps?.includes("thinking"), id = `${m.family || ""} ${m.id}`;
+    const qwenOff = this.cfg.effort === "off" && /qwen/i.test(id) && !/coder/i.test(m.id) && (m.fileSampling?.temperature ?? 0) > 0.7; // a thinking Qwen with thinking turned off
     const list = /qwen.*coder.*next/i.test(m.id) ? { temperature: 1.0, top_p: 0.95, top_k: 40 }
       : /qwen.*coder/i.test(m.id) ? { temperature: 0.7, top_p: 0.8, top_k: 20 }
       : /qwen/i.test(id) ? (off ? { temperature: 0.7, top_p: 0.8, top_k: 20 } : /qwen3\.8/i.test(m.id) ? { temperature: 1.0, top_p: 0.95, top_k: 20 } : { temperature: 0.6, top_p: 0.95, top_k: 20 })
@@ -1042,18 +1043,28 @@ export class Agent {
     return names.find(x => norm(x) === n) || byLabel || (n.length > 3 ? names.find(x => norm(x).endsWith(n)) : null) || null;
   }
 
+  // Ask for this much reasoning (reasoning_effort: none, low or high; null leaves it to the model), unless the server already
+  // refused that level for this model with a 400. Kept per level, so a refused "low" never stops effort off from turning it off.
+  // llama.cpp swaps a reasoning_effort its server wasn't started to allow for one it was, so there effort off also switches
+  // thinking off in the chat template (enable_thinking).
+  think(body, level) {
+    if (!level || this.caps?.includes("thinking") === false) return;
+    if (!this.noEffort.has(`${this.cfg.model}|${level}`)) body.reasoning_effort = level;
+    if (level === "none" && this.cfg.provider === "llamacpp") body.chat_template_kwargs = { enable_thinking: false };
+  }
+  refused(body) { this.noEffort.add(`${this.cfg.model}|${body.reasoning_effort}`); delete body.reasoning_effort; }
   // One streamed model reply. Updates the chat as text, reasoning and tool calls arrive.
   async complete(signal, deep = true) {
     const tReq = Date.now(); // /stats times a reply from the request, so reading the prompt counts too
     const tools = this.bare ? [] : this.toolDefs(); // chat only: no tools, and no system prompt (messages[0]) below
     // max_tokens: a runaway reply ends at ~32k tokens instead of running until the context is full (see cut in stream)
     const body = { model: this.cfg.model, messages: this.slim(this.bare ? this.messages.slice(1) : this.messages), tools, stream: true, stream_options: { include_usage: true }, max_tokens: this.maxReply() };
-    // Effort → thinking: low = off, medium = the model's default, high = deepest. Only for models that think.
+    // Effort → thinking: off = none, low = a little, medium = the model's default, high = deepest. Only for models that think.
     // High effort thinks hardest where it pays off (planning the task, the final review); the steps in between think normally.
     const fixed = /gemma-?4|qwen3\.8|inkling/i.test(this.cfg.model); // these put the thinking switch at the very top of the prompt: keep it steady
-    const level = { low: "none", medium: null, high: deep || fixed ? "high" : null }[this.cfg.effort];
+    const level = { off: "none", low: "low", medium: null, high: deep || fixed ? "high" : null }[this.cfg.effort];
     Object.assign(body, this.sampling());
-    if (level && this.caps?.includes("thinking") !== false && !this.noEffort.has(this.cfg.model)) body.reasoning_effort = level;
+    this.think(body, level);
     // Prompt-processing progress for the UI: how many tokens the server has to read before the first word (all of them,
     // minus the last prompt when that's still cached), and this model's measured reading speed. Both are estimates.
     const chars = textChars(body.messages) + JSON.stringify(tools).length, cpt = this.cpt?.get(this.cfg.model) || 4;
@@ -1068,7 +1079,7 @@ export class Agent {
     if (!res.ok) {
       const t = await res.text();
       if (body.reasoning_effort && res.status === 400) { // server or model doesn't take the setting: drop it and remember
-        this.noEffort.add(this.cfg.model); delete body.reasoning_effort;
+        this.refused(body);
         res = await this.post(body, signal);
       }
       if (!res.ok) {
@@ -1257,7 +1268,7 @@ export class Agent {
     try {
       const body = { model: this.cfg.model, stream: false, messages: [{ role: "system", content: REVIEW_PROMPT },
         { role: "user", content: `Project folder: ${this.cwd}\nWhat the user asked for: ${String(this.turnText || "").slice(0, 1500)}\n\nCommand to rate:\n${command}` }] };
-      if (this.caps?.includes("thinking") !== false && !this.noEffort.has(this.cfg.model)) body.reasoning_effort = "none";
+      this.think(body, "none");
       const res = await this.post(body, AbortSignal.any([this.ctrl.signal, AbortSignal.timeout(60000)]));
       const said = splitThink((await res.json()).choices?.[0]?.message?.content || "").text;
       const o = parseArgs(/\{[\s\S]*\}/.exec(said)?.[0] || "");
@@ -1332,7 +1343,7 @@ export class Agent {
   // Then, if a reviewer model is set (/speculative-decoding), it checks the diff and sends back problems to fix.
   async afterTurn(state) {
     if (!this.turnOrig.size || this.sub) return false;
-    if (this.cfg.effort !== "low" && (await this.selfCheck(state) || await this.gate(state))) return true; // low effort: no checks
+    if (!["off", "low"].includes(this.cfg.effort) && (await this.selfCheck(state) || await this.gate(state))) return true; // off and low: no checks
     return this.reviewRound(state);
   }
   // A second, usually bigger model reads the request and the diff and either approves or lists problems; Moltro fixes them.
@@ -1754,11 +1765,11 @@ export class Agent {
     const body = { model: this.cfg.model, stream: false, max_tokens: 1500, messages: [
       { role: "system", content: "You write hand-offs. The user is moving this work to a fresh chat with an empty memory. First write one line: \"Name:\" and a short title (2 to 6 words) for the chat being left, saying what it was about. Then a blank line, then the first message they will send there, as instructions to the coding agent: the goal, decisions already made, the current state of the work (what's done and verified, what's broken), and what to do next. Be concrete and short (under 300 words). End with a line starting with \"Files:\" listing the files that matter, separated by commas. Reply with only that message." },
       { role: "user", content: `${goal ? `The next goal: ${goal}\n\n` : ""}The chat started with: ${first}\n\nThe chat (most recent part):\n${convo.slice(-budget)}` }] };
-    if (this.caps?.includes("thinking") !== false && !this.noEffort.has(this.cfg.model)) body.reasoning_effort = "none";
+    this.think(body, "none");
     this.busy = true; this.busyStart = Date.now(); this.ctrl = new AbortController(); this.onState("thinking");
     try {
       let res = await this.post(body, this.ctrl.signal);
-      if (!res.ok && body.reasoning_effort && res.status === 400) { this.noEffort.add(this.cfg.model); delete body.reasoning_effort; res = await this.post(body, this.ctrl.signal); }
+      if (!res.ok && body.reasoning_effort && res.status === 400) { this.refused(body); res = await this.post(body, this.ctrl.signal); }
       if (!res.ok) throw new Error(`Hand-off failed: ${res.status}: ${(await res.text()).slice(0, 200)}`);
       this.onState("done");
       const text = splitThink((await res.json()).choices?.[0]?.message?.content || "").text.trim();
@@ -1773,8 +1784,7 @@ export class Agent {
     const k = ms.findLastIndex(m => m.role === "assistant" && m.tool_calls?.length);
     if (k >= 0 && ms.slice(k + 1).filter(m => m.role === "tool").length < ms[k].tool_calls.length) ms = ms.slice(0, k); // mid-step: leave out tool calls still running
     const body = { model: this.cfg.model, stream: false, max_tokens: max, messages: [...ms, { role: "user", content: question }], tools: this.toolDefs() };
-    const level = { low: "none", medium: null, high: /gemma-?4|qwen3\.8/i.test(this.cfg.model) ? "high" : null }[this.cfg.effort]; // as complete() does between steps
-    if (level && this.caps?.includes("thinking") !== false && !this.noEffort.has(this.cfg.model)) body.reasoning_effort = level;
+    this.think(body, { off: "none", low: "low", medium: null, high: /gemma-?4|qwen3\.8/i.test(this.cfg.model) ? "high" : null }[this.cfg.effort]); // as complete() does between steps
     Object.assign(body, this.sampling());
     const res = await this.post(body, signal);
     if (!res.ok) throw new Error(`${res.status} from ${this.cfg.provider}: ${(await res.text()).slice(0, 200)}`);
@@ -1809,9 +1819,9 @@ export class Agent {
       const body = { model: this.cfg.model, stream: true, max_tokens: 1500, messages: [
         { role: "system", content: "Summarize this coding session so the work can continue: the goal, decisions made, files changed and their current state, and anything left to do. Be concise but don't drop details that matter." + (summary ? " You get the summary so far plus the next part of the chat: return one updated summary covering both." : "") },
         { role: "user", content: (summary ? `Summary so far:\n${summary}\n\nNext part of the chat:\n` : "") + chunk }] };
-      if (this.caps?.includes("thinking") !== false && !this.noEffort.has(this.cfg.model)) body.reasoning_effort = "none";
+      this.think(body, "none");
       let res = await this.post(body, signal);
-      if (!res.ok && body.reasoning_effort && res.status === 400) { this.noEffort.add(this.cfg.model); delete body.reasoning_effort; res = await this.post(body, signal); }
+      if (!res.ok && body.reasoning_effort && res.status === 400) { this.refused(body); res = await this.post(body, signal); }
       if (!res.ok) throw new Error(`Compacting failed: ${res.status}: ${(await res.text()).slice(0, 200)}`);
       const rd = res.body.getReader(), dec = new TextDecoder(); let buf = "", out = "";
       for (let r; !(r = await rd.read()).done;) {

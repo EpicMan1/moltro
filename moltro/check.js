@@ -219,6 +219,17 @@ assert.ok(!fs.existsSync(path.join(dir, "__pycache__")), "python check must not 
   assert.match(a.entries.at(-1).text, /empty reply \(no output at all\).*server\.log/);
   a.post = async () => new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: "" } }], usage: { prompt_tokens: 9, completion_tokens: 1 } })}\n\ndata: [DONE]\n\n`); await a.run("hi", ok);
   assert.match(a.entries.at(-1).text, /empty reply \(it stopped after 1 token\)/);
+  // effort off asks for no reasoning, low for a little; a server that refused "low" (400) still gets "none" at off,
+  // and llama.cpp (which can swap reasoning_effort for an allowed one) gets thinking switched off in the chat template too
+  const sent = [];
+  a.post = async b => (sent.push({ ...b }), b.reasoning_effort === "low" ? new Response("no", { status: 400 }) : say("ok"));
+  a.cfg.effort = "low"; await a.run("hi", ok);
+  assert.equal(sent[0].reasoning_effort, "low"); assert.equal(sent[1].reasoning_effort, undefined);
+  a.cfg.effort = "off"; await a.run("hi", ok);
+  assert.equal(sent.at(-1).reasoning_effort, "none"); assert.equal(sent.at(-1).chat_template_kwargs, undefined);
+  const prov = a.cfg.provider; a.cfg.provider = "llamacpp"; await a.run("hi", ok);
+  assert.deepEqual(sent.at(-1).chat_template_kwargs, { enable_thinking: false });
+  a.cfg.provider = prov; a.cfg.effort = "medium";
   delete a.post;
   fs.rmSync(d, { recursive: true, force: true });
 }

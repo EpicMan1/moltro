@@ -67,7 +67,7 @@ const speed = [];
 
 // [command, description, group]. The / menu and /help show them under their group.
 const COMMANDS = [
-  ["/model", "switch model", "Model"], ["/effort", "low · medium · high thinking", "Model"], ["/mode", "Read-only · Ask first · Edit freely · Full access", "Model"],
+  ["/model", "switch model", "Model"], ["/effort", "off · low · medium · high thinking", "Model"], ["/mode", "Read-only · Ask first · Edit freely · Full access", "Model"],
   ["/temp", "temperature: strict 0.0 → unpredictable 1.0 · /temp auto", "Model"],
   ["/max-tokens", "longest reply allowed, so loops get cut off · /max-tokens auto", "Model"],
   ["/vision-model", "looks at pictures for models that can't see · or none", "Model"],
@@ -83,7 +83,7 @@ const COMMANDS = [
 const KEYS = [["⏎", "send"], ["⌥⏎  or  ctrl+j", "new line"], ["esc", "stop Moltro"], ["esc esc", "rewind (empty box)"], ["⇧tab · click a mode below", "change mode"], ["click “effort” below", "open /effort"], ["⌥c · click “chat only” below", "chat only, before the first message: no system prompt or tools, so replies start fast"],["click the model name at the top", "open /model"], ["↑ ↓", "earlier messages"], ["↑ (while Moltro works)", "edit a queued message"],
   ["wheel · ⇧↑↓ · fn↑↓", "scroll"], ["drag over text", "copy it"], ["ctrl+v · drag a file in", "attach an image"], ["hold space", "talk; let go and what you said is typed in, cleaned up"], ["@name", "run a skill"], ["ctrl+o · click", "show or hide the model's thinking"], ["← or tab (empty box)", "use the suggested next message"], ["!command", "run a shell command yourself"], ["ctrl+l", "redraw the screen"], ["ctrl+c", "quit"]];
 // Modes, safest to freest (shift+tab cycles). The keys are what's saved in config; MODE_INFO is what the user sees.
-const MODES = ["plan", "ask", "auto-edit", "full"], EFFORTS = ["low", "medium", "high"];
+const MODES = ["plan", "ask", "auto-edit", "full"], EFFORTS = ["off", "low", "medium", "high"];
 const MODE_INFO = { plan: ["Read-only", "looks around and plans, changes nothing"], ask: ["Ask first", "asks before every edit and command"],
   "auto-edit": ["Edit freely", "edits files on its own, asks before commands"], full: ["Full access", "does anything without asking (only disk wipes ask)"] };
 const modeName = m => MODE_INFO[m]?.[0] || m;
@@ -227,7 +227,7 @@ function chatLines(W) {
 }
 
 // [images] [audio] [tools] [thinking], in that order, for what the model supports
-// thinkingOff: the top bar shows [thinking-off] at low effort, once the server has accepted turning it off (it says so with a 400 if it can't)
+// thinkingOff: the top bar shows [thinking-off] at effort off, once the server has accepted turning it off (it says so with a 400 if it can't)
 const CMD_W = Math.max(...COMMANDS.map(([c]) => c.length)) + 2; // command column width in menus
 // /model and the reviewer picker: one section per server; each row shows loaded, measured speed, context size and what it can do.
 const kctx = n => !n ? "" : n >= 1e6 ? +(n / 1e6).toFixed(1) + "M" : Math.round(n / 1000) + "K";
@@ -752,7 +752,7 @@ function draw() {
   const box = inputBlock(W + 1);
   const on = m => (MODE_TINT[m] || C.grn)("◉ " + modeName(m));
   const modes = MODES.map(m => (m === cfg.mode ? on(m) : C.mute("○ " + modeName(m)))).join("  "), mode1 = on(cfg.mode) + C.mute("  ⇧⇥ mode");
-  const fl = cfg.popups !== false && flash && Date.now() < flash.until && C.grn("✓ " + flash.text), eff = C.dim("effort ") + C.w(cfg.effort);
+  const fl = cfg.popups !== false && flash && Date.now() < flash.until && C.grn("✓ " + flash.text), eff = C.dim("effort ") + (cfg.effort === "off" ? C.dim : C.w)(cfg.effort);
   // the chat only switch, until the chat starts; after that only a plain label, if it's on
   const chat = chatStarted() ? (agent.bare ? C.tan("chat only") : "") : (agent.bare ? C.tan : C.mute)(chatOnly()), dot = C.mute(" · "), chatDot = chat && chat + dot;
   const vh = voiceHint(), right = (vh && (talk ? C.red : C.tan)(vh)) || fl || chatDot + eff + dot + C.dim("worked ") + C.w(secs(agent.workedNow()));
@@ -1092,17 +1092,17 @@ async function command(line) {
       const set = v => { cfg.effort = v; saveConfig(cfg); agent.refreshPrompt(); popup(`Effort: ${v}`, "tan"); };
       if (EFFORTS.includes(arg)) return set(arg);
       // a slider like /temp: ←→ moves the dot, ⏎ keeps it, esc leaves effort as it was. Green (fast) shades to red (careful).
-      const about = { low: "Thinking off, quick answers, no extra checks", medium: "Thinks normally and checks its work", high: "Plans first, thinks hardest, then checks and reviews" };
-      const tint = [hue(1), hue(0.5), hue(0)];
+      const about = { off: "Reasoning off: it answers straight away, no extra checks", low: "Thinks briefly, quick answers, no extra checks", medium: "Thinks normally and checks its work", high: "Plans first, thinks hardest, then checks and reviews" };
+      const tint = [C.dim, hue(1), hue(0.5), hue(0)]; // off is gray, then green (fast) to red (careful)
       return openPicker("Effort", EFFORTS.map(v => ({ label: v, value: v })), cfg.effort, set, {
-        onKey: key => { if (key.name !== "left" && key.name !== "right") return false; picker.idx = Math.max(0, Math.min(2, picker.idx + (key.name === "left" ? -1 : 1))); return true; },
+        onKey: key => { if (key.name !== "left" && key.name !== "right") return false; picker.idx = Math.max(0, Math.min(EFFORTS.length - 1, picker.idx + (key.name === "left" ? -1 : 1))); return true; },
         draw: () => {
-          const x0 = 4, span = 22, at = k => x0 + 1 + k * span, end = at(2) + 3, i = picker.idx, v = EFFORTS[i]; // at: the middle of each word
+          const x0 = 4, span = 18, at = k => x0 + 1 + k * span, end = at(EFFORTS.length - 1) + 3, i = picker.idx, v = EFFORTS[i]; // at: the middle of each word
           let track = " ".repeat(x0);
-          for (let x = x0; x < end; x++) track += x === at(i) ? tint[i](C.b("●")) : x < at(i) ? hue(1 - (x - x0) / (end - x0))("━") : C.mute("─");
+          for (let x = x0; x < end; x++) track += x === at(i) ? tint[i](C.b("●")) : x >= at(i) ? C.mute("─") : x < at(1) ? C.dim("━") : hue(1 - (x - at(1)) / (end - at(1)))("━");
           let words = "", n = 0;
           EFFORTS.forEach((w, k) => { const x = k ? at(k) - Math.floor(w.length / 2) : x0; words += " ".repeat(Math.max(1, x - n)) + (k === i ? C.b(tint[k](w)) : tint[k](w)); n = x + w.length; });
-          const mark = " ".repeat(at(1)) + tint[1]("▲") + C.dim(" default");
+          const mark = " ".repeat(x0) + C.dim("reasoning off") + " ".repeat(at(2) - x0 - 13) + tint[2]("▲") + C.dim(" default");
           const d = about[v] + (v === cfg.effort ? " (current)" : "");
           return [C.b(C.tanL("Effort")) + C.dim(`   now: ${cfg.effort}`) + (agent.caps && !agent.caps.includes("thinking") ? C.dim(` · ${cfg.model} doesn't think, so this only changes how careful it is`) : ""), "",
             " ".repeat(x0) + C.w("Faster") + " ".repeat(end - x0 - 13) + C.w("Smarter"), track, words, mark, "",
