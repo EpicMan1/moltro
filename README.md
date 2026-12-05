@@ -24,6 +24,7 @@ Run `moltro` in any project folder and chat with a local model that can work on 
 **In the app**
 - `shift+tab`: modes (Read-only, Ask first, Edit freely, Full access)
 - `/effort`: off (no reasoning), low (fast), medium, high (careful)
+- `/memory`: what Moltro remembers about you from chat to chat (`open` to edit, `clear` to empty)
 - `/model`: switch models
 - `/rewind`: undo back to an earlier message, code included
 - `/sessions`: saved chats

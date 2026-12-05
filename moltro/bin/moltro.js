@@ -8,9 +8,9 @@ import path from "node:path";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import http from "node:http";
 import crypto from "node:crypto";
-import { Agent, startPowerLog, powerInfo, loadConfig, saveConfig, listModels, webKey, studioKinds, openInBrowser, splitThink, stopProcesses, PROVIDERS, PROVIDER_NAMES, STUDIO, findLmStudio, isLoaded, loadModel, unloadModel, loadedModels, cleanTerm } from "../agent.js";
+import { Agent, startPowerLog, powerInfo, loadConfig, saveConfig, listModels, webKey, studioKinds, openInBrowser, splitThink, stopProcesses, readMemory, MEMORY_MAX, PROVIDERS, PROVIDER_NAMES, STUDIO, findLmStudio, isLoaded, loadModel, unloadModel, loadedModels, cleanTerm } from "../agent.js";
 import { MASCOT, MASCOT_CELLS } from "../sprites.js";
-import { E, rgb, fg, bgc, strip, cw, width, fit, wrap, clip, secs, thumbLines as thumbPixels, clipboardImageRaw, shellKinds } from "../tui.js";
+import { E, rgb, fg, bgc, strip, cw, width, fit, wrap, clip, secs, thumbLines as thumbPixels, clipboardImageRaw, shellKinds, tide, waveRow } from "../tui.js";
 import { McpServer, loadMcpConfig, MCP_CONFIG } from "../mcp.js";
 import { loadSkills, GLOBAL_SKILLS } from "../skills.js";
 import { voice, loadVoice, unloadVoice, startRecording, transcribe, seconds } from "../voice.js";
@@ -23,7 +23,7 @@ const THINK = `${E}29m`; // a no-op style code tagging open thinking lines, so a
 const C = {
   tan: fg("#ebb865"), tanL: fg("#f8d892"), tanD: fg("#a8895a"), dim: fg("#6b7385"), mute: fg("#454c5c"), line: fg("#2f3544"),
   grn: fg("#7ee787"), red: fg("#ff7b72"), blu: fg("#79c0ff"), yel: fg("#f0d35b"), pur: fg("#bc8cff"), w: fg("#ffffff"),
-  b: s => `${E}1m${s}${E}22m`, inv: s => `${E}7m${s}${E}27m`, add: bgc("#12261a"), del: bgc("#2b1416"), you: bgc("#2d3446"),
+  b: s => `${E}1m${s}${E}22m`, inv: s => `${E}7m${s}${E}27m`, add: bgc("#12261a"), del: bgc("#2b1416"),
 };
 // Markdown tables become boxed tables (columns shrink and wrap to fit); everything else is wrapped and styled line by line.
 const isRow = l => /^\s*\|.*\|\s*$/.test(l || "");
@@ -77,7 +77,7 @@ const COMMANDS = [
   ["/clear", "start a fresh chat", "Chat"], ["/delete", "delete this chat and start fresh", "Chat"],
   ["/notifications", "turn the done alert and status popups on or off", "Chat"],
   ["/skills", "your skills · run one with @name", "Tools"], ["/mcp", "connected MCP servers and tools", "Tools"],
-  ["/media", "open Moltro Media (pictures, video, music…) in a new window", "Tools"], ["/websearch", "turn on web search (Tavily or Ollama key)", "Tools"], ["/gallery", "everything Moltro has made, in your browser", "Tools"],
+  ["/media", "open Moltro Media (pictures, video, music…) in a new window", "Tools"], ["/memory", "what Moltro remembers about you · open · clear", "Tools"], ["/websearch", "turn on web search (Tavily or Ollama key)", "Tools"], ["/gallery", "everything Moltro has made, in your browser", "Tools"],
   ["/stats", "speed, tokens, busiest days", "Info"], ["/help", "commands and keys", "Info"], ["/exit", "quit", "Info"],
 ];
 const KEYS = [["⏎", "send"], ["⌥⏎  or  ctrl+j", "new line"], ["esc", "stop Moltro"], ["esc esc", "rewind (empty box)"], ["⇧tab · click a mode below", "change mode"], ["click “effort” below", "open /effort"], ["⌥c · click “chat only” below", "chat only, before the first message: no system prompt or tools, so replies start fast"],["click the model name at the top", "open /model"], ["↑ ↓", "earlier messages"], ["↑ (while Moltro works)", "edit a queued message"],
@@ -140,12 +140,7 @@ function chatLines(W) {
     const key = entryKey(e, W), hit = key && lineCache.get(e);
     if (hit?.key === key) { for (const l of hit.lines) L.push(l); continue; }
     const at = L.length;
-    if (e.type === "user") { // your prompt: a full-width band with a blank row above and below, so it stands apart from replies
-      const band = t => C.you(fit(" " + t, W));
-      L.push(band(""));
-      wrap(e.text, W - 4).forEach((t, i) => L.push(band((i ? "  " : C.b(C.tan("❯ "))) + t.split(TOKEN_RE).map((p, k) => (k % 2 ? C.dim(p) : p.split(/(@[a-z0-9-]+)/).map((q, j) => (j % 2 ? C.b(C.tan(q)) : C.tan(q))).join(""))).join(""))));
-      L.push(band(""));
-    }
+    if (e.type === "user") wrap(e.text, W - 2).forEach((t, i) => L.push((i ? "  " : C.b(C.tan("❯ "))) + t.split(TOKEN_RE).map((p, k) => (k % 2 ? C.dim(p) : p.split(/(@[a-z0-9-]+)/).map((q, j) => (j % 2 ? C.b(C.tan(q)) : C.tan(q))).join(""))).join("")));
     else if (e.type === "assistant") mdLines(e.text.trim(), W - 2).forEach((t, i) => L.push((i ? "  " : C.w("● ")) + t));
     else if (e.type === "btw") {
       const bw = W - 2, row = t => C.tan("│ ") + fit(t, bw - 4) + C.tan(" │");
@@ -198,7 +193,8 @@ function chatLines(W) {
     for (const q of agent.queue) wrap(`⧗ ${q.display}`, W - 4).forEach(t => L.push("  " + C.tanD(t))); // muted prompt color: yours, not sent yet
     L.push(C.mute("  queued · Moltro reads these at its next step · ↑ to edit"), "");
   }
-  const spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[Math.floor(Date.now() / 90) % 10], bar = (pct, w = 20) => C.tan("█".repeat(Math.round(pct / 100 * w))) + C.mute("░".repeat(w - Math.round(pct / 100 * w)));
+  // Tide: calm while the model loads, the prompt is read or a tool runs, choppy as fast as tokens come in
+  const spin = tide(Date.now(), agent.loading || agent.prefill || agent.compacting || agent.current ? 0 : agent.tps || 0), bar = (pct, w = 20) => C.tan("█".repeat(Math.round(pct / 100 * w))) + C.mute("░".repeat(w - Math.round(pct / 100 * w)));
   // A wait we can only estimate (t and expect in seconds): straight to 90% at the expected time, then easing toward 99% if it
   // runs long. Nothing to expect yet (never measured): an easing curve that's 63% of the way at tau seconds.
   const eased = (t, expect, tau) => Math.min(99, Math.floor(expect ? (t < expect ? 90 * t / expect : 90 + 9 * (1 - Math.exp(-(t / expect - 1) * 2))) : 100 * (1 - Math.exp(-t / tau))));
@@ -207,7 +203,7 @@ function chatLines(W) {
     const t = (Date.now() - ld.t0) / 1000, expect = ld.expect / 1000;
     ld.pct = Math.max(ld.pct, eased(t, expect, 15));
     const left = expect > t ? ` · ~${secs(Math.max(1000, (expect - t) * 1000))} left` : "";
-    L.push(`${C.tan(spin)} ${C.tanL("Loading model")} ${bar(ld.pct)} ${C.tanL(ld.pct + "%")} ${C.dim(`· ${ld.model}${left} · ${secs(Date.now() - ld.t0)}`)}`);
+    L.push(`${spin} ${C.tanL("Loading model")} ${bar(ld.pct)} ${C.tanL(ld.pct + "%")} ${C.dim(`· ${ld.model}${left} · ${secs(Date.now() - ld.t0)}`)}`);
   } else if (agent.busy && !live && !asking) {
     const k = agent.compacting, pf = agent.prefill;
     if (pf && !agent.current && !agent.streamingTool && Date.now() - pf.t0 > 500) {
@@ -215,13 +211,13 @@ function chatLines(W) {
       const t = (Date.now() - pf.t0) / 1000, expect = pf.rate ? pf.need / pf.rate : 0;
       pf.pct = Math.max(pf.pct, eased(t, expect, 8));
       const left = expect > t ? ` · ~${secs(Math.max(1000, (expect - t) * 1000))} left` : "";
-      L.push(`${C.tan(spin)} ${C.tanL("Processing prompt")} ${bar(pf.pct)} ${C.tanL(pf.pct + "%")} ${C.dim(`· ${num(pf.need)} tokens${left} · ${secs(Date.now() - agent.busyStart)} · esc to stop`)}`);
+      L.push(`${spin} ${C.tanL("Processing prompt")} ${bar(pf.pct)} ${C.tanL(pf.pct + "%")} ${C.dim(`· ${num(pf.need)} tokens${left} · ${secs(Date.now() - agent.busyStart)} · esc to stop`)}`);
     } else if (k) { // estimated: the wait before the first word, then words written against a typical summary's length
       const now = Date.now(), f = k.first ? 0.25 + 0.75 * Math.min(1, k.chars / 3000) : 0.25 * (1 - Math.exp(-(now - k.t0) / 6000));
       k.pct = Math.max(k.pct || 0, Math.min(99, Math.floor((k.i + Math.min(0.98, f)) / k.n * 100)));
-      L.push(`${C.tan(spin)} ${C.tanL("Compacting")} ${bar(k.pct)} ${C.tanL(k.pct + "%")} ${C.dim(`${k.n > 1 ? `· part ${k.i + 1} of ${k.n} ` : ""}· ${secs(now - agent.busyStart)} · esc to stop`)}`);
+      L.push(`${spin} ${C.tanL("Compacting")} ${bar(k.pct)} ${C.tanL(k.pct + "%")} ${C.dim(`${k.n > 1 ? `· part ${k.i + 1} of ${k.n} ` : ""}· ${secs(now - agent.busyStart)} · esc to stop`)}`);
     } else
-    L.push(`${C.tan(spin)} ${C.tanL(agent.current ? `Moltro is running ${agent.current}` : agent.streamingTool ? `Moltro is writing ${agent.streamingTool.name} · ${(agent.streamingTool.chars / 1000).toFixed(1)}k chars` : "Moltro is working")} ${C.dim(`· ${secs(Date.now() - agent.busyStart)} · esc to stop`)}`);
+    L.push(`${spin} ${C.tanL(agent.current ? `Moltro is running ${agent.current}` : agent.streamingTool ? `Moltro is writing ${agent.streamingTool.name} · ${(agent.streamingTool.chars / 1000).toFixed(1)}k chars` : "Moltro is working")} ${C.dim(`· ${secs(Date.now() - agent.busyStart)} · esc to stop`)}`);
   }
   return L;
 }
@@ -769,6 +765,8 @@ function draw() {
   scroll = Math.min(scroll, maxScroll);
   let view = lines.slice(Math.max(0, lines.length - chatH - scroll)).slice(0, chatH);
   if (scroll) view[view.length - 1] = C.tan(`  ↓ ${scroll} more lines · scroll down or ⇧↓`);
+  while (view.length < chatH) view.push("");
+  const chatView = [...view]; // the chat's own rows, before any menu lands on them: only these get the wave
   // A slim scrollbar once the chat is taller than the window: the thumb's size is the share on screen, its place where you are.
   // It's drawn on the line between the chat and the rail, or in the last column when the rail is hidden.
   const sb = [];
@@ -799,20 +797,33 @@ function draw() {
     while (view.length < chatH) view.push(""); view.splice(Math.max(0, chatH - pal.length - 1), pal.length + 1, ...pal, C.mute("↑↓ choose · tab or ⏎ to use"));
   }
   while (view.length < chatH) view.push("");
-  const left = [...view, ...jobs, ...box, footer].map(l => " ".repeat(pad) + l);
+  // The dot wave behind the chat, always on, in the empty cells after each line (menus, /help and /stats cover it)
+  const now = Date.now(), vw = (rail ? chatW : cols - 1) - pad;
+  const waved = !help && !stats ? view.map((l, r) => { const w = width(l); return l === chatView[r] && vw - w >= 4 ? l + (w ? `${E}0m ` : "") + waveRow(w ? w + 1 : 0, vw, r, chatH, now) : l; }) : view;
+  const left = [...waved, ...jobs, ...box, footer].map(l => " ".repeat(pad) + l);
+  const bare = waved === view ? left : [...view, ...jobs, ...box, footer].map(l => " ".repeat(pad) + l); // the same without the wave
   const R = rail ? railLines() : [];
 
-  const frame = [fit(topLine, cols), sep];
-  for (let r = 0; r < bodyH; r++) frame.push(rail ? fit(left[r] || "", chatW) + (sb[r] || C.line("│")) + fit(R[r] || "", rail) : fit(left[r] || "", cols - 1) + (sb[r] || " "));
-  plain = frame.map(strip); selW = rail ? chatW : cols - 1; railX = rail ? chatW + 1 : Infinity; // selW stops before the scrollbar
+  // Each body row is the chat column, then its tail: the scrollbar column (the line by the rail) and the rail.
+  const frame = [fit(topLine, cols), sep], tails = [], tailOf = (r, railRow = fit(R[r] || "", rail)) => rail ? (sb[r] || C.line("│")) + railRow : sb[r] || " ";
+  for (let r = 0; r < bodyH; r++) frame.push(fit(left[r] || "", rail ? chatW : cols - 1) + (tails[r + 2] = tailOf(r)));
+  plain = frame.map((row, i) => strip(i < 2 || bare === left ? row : fit(bare[i - 2] || "", rail ? chatW : cols - 1) + tails[i])); selW = rail ? chatW : cols - 1; railX = rail ? chatW + 1 : Infinity; // selW stops before the scrollbar
   const ht = hoverTarget(plain, frame); hoverKey = keyOf(ht);
-  if (ht?.m) R.forEach((_, r) => { if (railHits[r] === ht.m) frame[r + 2] = fit(left[r] || "", chatW) + C.line("│") + hilite(fit(R[r], rail), 1, rail, HOVER); });
+  if (ht?.m) R.forEach((_, r) => { if (railHits[r] === ht.m) frame[r + 2] = fit(left[r] || "", chatW) + (tails[r + 2] = tailOf(r, hilite(fit(R[r], rail), 1, rail, HOVER))); });
   else if (ht) for (const [y, a, b] of ht.spans) frame[y] = hilite(frame[y], a, b, HOVER);
   const sr = selRange();
   if (sr) for (let y = sr[0][0]; y <= sr[1][0]; y++) if (frame[y]) { const end = idxAt(plain[y], selW); frame[y] = hilite(frame[y], y === sr[0][0] ? sr[0][1] : 0, Math.min(end, y === sr[1][0] ? sr[1][1] + 1 : end)); }
   // Rewrite only rows that changed, inside a synchronized update (?2026) so the terminal shows the whole frame at once.
+  // A row's tail goes to its own column with a cursor move: a character the terminal draws wider or narrower than width()
+  // counts (some emoji) would otherwise push the scrollbar and rail sideways on that row, leaving a hole in the scrollbar.
+  // (Hover and selection only touch the chat column, so the tail is still the row's ending.)
   let buf = "";
-  frame.forEach((row, i) => { if (prev[i] !== row) buf += `${E}${i + 1};1H` + row; });
+  const tailAt = rail ? chatW + 1 : cols;
+  frame.forEach((row, i) => {
+    if (prev[i] === row) return;
+    const t = tails[i], split = t && row.endsWith(t);
+    buf += `${E}${i + 1};1H` + (split ? row.slice(0, -t.length) + `${E}${i + 1};${tailAt}H` + t : row);
+  });
   prev = frame;
   if (buf) out.write(`${E}?2026h${buf}${E}?2026l`);
 }
@@ -1242,6 +1253,23 @@ async function command(line) {
       try { popup((await agent.compact()) ? "Conversation compacted. Moltro kept a summary." : "Nothing to compact yet.", "tan"); saveSession(); }
       catch (e) { note("Compact failed: " + e.message, "red"); setMascot("error"); }
       return;
+    case "/memory": { // what Moltro remembers about you (MEMORY_FILE in agent.js): show it, open it in a text editor, or clear it
+      const f = agent.memoryFile, m = readMemory(f), where = f.replace(os.homedir(), "~");
+      if (arg === "open") {
+        if (process.platform !== "darwin") return note(`Moltro's memory is the file ${where}.`, "dim");
+        if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ""); }
+        execFile("open", ["-t", f], () => {});
+        return note(`Opened ${where} in your text editor. Moltro reads it when a chat starts.`, "tan");
+      }
+      if (arg === "clear") {
+        if (!m) return note("Moltro's memory is already empty.", "dim");
+        fs.copyFileSync(f, f + ".bak"); fs.writeFileSync(f, "");
+        return note(`Cleared Moltro's memory of you (the old notes are in ${where}.bak). This applies from the next chat.`, "tan");
+      }
+      if (!m) return note(`Moltro's memory of you is empty. As you work, it saves lasting things about you here (${where}), like the tools you use or things to always do.`, "dim");
+      note(`Moltro's memory of you · ${where} · ${m.length} of ${MEMORY_MAX} characters · read when a chat starts · /memory open to edit · /memory clear to empty`, "dim");
+      return note(m, "w");
+    }
     case "/notifications": { // two switches: ⏎ flips the highlighted one and the menu stays open
       const state = k => (cfg[k] === false ? C.red("off") : C.grn("on ")) + "  ";
       const items = () => [{ label: "Notifications", hint: state("notifications") + "macOS alert and bell when a task finishes or needs you", value: "notifications" },
@@ -1987,7 +2015,7 @@ agent.onChange = render;
 
 setInterval(() => {
   const now = Date.now();
-  if (tickMascot(now) || agent.busy || agent.loading) render();
+  if (tickMascot(now) || agent.busy || agent.loading || now - lastDraw >= 100) render(); // 20 frames a second while working, 10 while the wave just drifts
 }, 50);
 setInterval(maybeRename, 1000); // a waiting /rename also runs after /compact, /handoff and other busy stretches
 setInterval(() => { if (agent.busy && agent.tps > 0) { speed.push(agent.tps); if (speed.length > 12) speed.shift(); } }, 1000);

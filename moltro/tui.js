@@ -101,3 +101,36 @@ export function clipboardImageRaw(base) {
   if (process.platform !== "darwin") return "";
   try { return execFileSync("osascript", ["-l", "JavaScript", "-e", CLIP_JXA, base], { encoding: "utf8" }).trim(); } catch { return ""; }
 }
+
+// While Moltro works. Tide: a strip of braille water, calm when nothing streams, choppy when tokens come fast (rate: tok/s).
+// waveRow(): braille dots under a moving horizon, for the empty cells after each chat line. Always on.
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mixHex = (a, b, t) => { t = Math.max(0, Math.min(1, t)); const A = rgbOf(a), B = rgbOf(b); return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join(""); };
+const ink = (a, b, t) => `${E}38;2;${rgb(mixHex(a, b, t))}m`;
+const noise = (x, y) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
+const UP_L = [0x40, 0x04, 0x02, 0x01], UP_R = [0x80, 0x20, 0x10, 0x08]; // braille dots in each column, bottom to top
+export function tide(t, rate) {
+  const amp = 0.35 + Math.min(1, rate / 50) * 1.15, h = k => Math.max(0, Math.min(4, 1.7 + amp * Math.sin(k * 0.6 - t * 0.006) + amp * 0.45 * Math.sin(k * 1.9 + t * 0.011)));
+  let s = "";
+  for (let c = 0; c < 8; c++) s += ink("#a8895a", "#f8d892", h(c * 2) / 4) + String.fromCharCode(0x2800 + [...UP_L.slice(0, Math.round(h(c * 2))), ...UP_R.slice(0, Math.round(h(c * 2 + 1)))].reduce((n, b) => n | b, 0));
+  return s + `${E}39m`;
+}
+// one chat row of the wave: cells x0 up to x1, row y of a chat area `rows` tall, at time t (ms)
+export function waveRow(x0, x1, y, rows, t) {
+  const base = rows * 2; // the horizon rides around the middle of the chat
+  let s = "", last = "";
+  for (let x = x0; x < x1; x++) {
+    const h = base + 4.5 * Math.sin(x * 0.085 - t * 0.0012) + 3 * Math.sin(x * 0.037 + t * 0.0007 + 1.3) + 2.5 * Math.sin(x * 0.21 + t * 0.0019);
+    let bits = 0, depth = null;
+    for (const [cy, b] of [[0, 0x01], [2, 0x04]]) { // a sparse grid: one dot column, every other dot row, a little spray above
+      const sy = y * 4 + cy, d = sy - h;
+      if (d >= 0 || (d > -4 && noise(x, sy) < 0.25 * (1 + d / 4))) { bits |= b; depth ??= d; }
+    }
+    if (!bits) { s += " "; continue; }
+    const lit = 0.35 + 0.65 * (1 - Math.min(1, Math.max(0, depth) / 12)), shimmer = 0.5 + 0.5 * Math.sin(x * 0.12 - t * 0.004 + y * 0.6);
+    const dot = ink("#1c2029", "#a8916a", Math.round(lit * (0.75 + 0.25 * shimmer) * (depth < 0 ? 0.7 : 1) * 16) / 16); // 16 shades: neighbors share a code
+    s += (dot === last ? "" : dot) + String.fromCharCode(0x2800 + bits);
+    last = dot;
+  }
+  return s + `${E}39m`;
+}

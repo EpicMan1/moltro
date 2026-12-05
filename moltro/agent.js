@@ -405,11 +405,12 @@ export const TOOLS = [
     items: { type: "array", items: { type: "object", properties: { text: str(), status: { type: "string", enum: ["pending", "in_progress", "done"] } }, required: ["text", "status"] } },
   }, ["items"]),
   fn("rename_chat", "Rename this chat (the name at the top of the screen and in /sessions). Use it only when the user asks to rename the chat. If they don't say what to call it, pick a short, specific title (2 to 6 words) for what the chat is actually about.", { name: str("the new name") }, ["name"]),
+  fn("remember", "Save one short note to your memory of the user. You see your memory at the start of every chat from the next one on. Only for lasting facts and preferences about the user and how they like to work: their name, the tools and languages they use, their coding style, where their projects live, things they told you to always or never do. Mostly when they say one or correct you. Never for details of the current task, anything you can read in the files, or one-off requests: most chats need no note at all. To change a note, pass replaces with some words from the old one; to drop it, also leave note empty.", { note: str("one short line, like: Uses pnpm, not npm"), replaces: str("words from an existing note to replace (optional)") }, ["note"]),
   fn("ask_user", "Ask the user 1-4 multiple-choice questions before starting, when the request is vague in a way that changes what you'd build. They pick answers with the arrow keys (or type their own).", {
     questions: { type: "array", items: { type: "object", properties: { header: str("1-2 word label for its tab, like Platform or Style"), question: str("short question"), options: { type: "array", items: { type: "string" }, description: "2-5 likely answers, short" }, multiple: { type: "boolean", description: "true if they may pick several" } }, required: ["header", "question", "options"] } },
   }, ["questions"]),
 ];
-const EDITS = new Set(["write_file", "edit_file", "edit_lines"]), EMPTY_OK = new Set(["new_string", "content", "text"]); // EMPTY_OK: "" is a real value
+const EDITS = new Set(["write_file", "edit_file", "edit_lines"]), EMPTY_OK = new Set(["new_string", "content", "text", "note"]); // EMPTY_OK: "" is a real value
 // A model's own tool-call markup inside file content: its notes and the start of another call leaked into what it's writing.
 const LEAKED = /<tool_call>\s*(<function=[\w.-]+>|\{\s*"name"\s*:)/; // ponytail: only the full wrapper, so code that documents the format still saves
 // A file's lines the way read_file numbers them: a final newline doesn't start an extra empty line.
@@ -781,7 +782,7 @@ Otherwise reply with a numbered list of at most 8 concrete problems, most import
 const PLAN_REVIEW_PROMPT = `You review a coding agent's plan before it starts working. You get the user's request and the plan.
 If the plan will fully and correctly do the request, reply with exactly: APPROVED
 Otherwise reply with a numbered list of at most 5 concrete changes to the plan: missing requirements, wrong approach, edge cases it ignores, missing testing. No praise, no rewriting the whole plan.`;
-const LABEL = { reviewer: "Review", ask_user: "Questions", rename_chat: "Rename",  playtest: "Playtest", processes: "Processes", delegate: "Helper", screenshot_page: "Screenshot", save_skill: "Skill", open_in_browser: "Open", generate: "Generate", read_file: "Read", write_file: "Write", edit_file: "Edit", edit_lines: "Edit", list_files: "List", grep: "Grep", bash: "Bash", web_search: "Search", web_fetch: "Fetch" };
+const LABEL = { reviewer: "Review", ask_user: "Questions", rename_chat: "Rename", remember: "Remember",  playtest: "Playtest", processes: "Processes", delegate: "Helper", screenshot_page: "Screenshot", save_skill: "Skill", open_in_browser: "Open", generate: "Generate", read_file: "Read", write_file: "Write", edit_file: "Edit", edit_lines: "Edit", list_files: "List", grep: "Grep", bash: "Bash", web_search: "Search", web_fetch: "Fetch" };
 function argLabel(cwd, name, a) {
   const r = p => path.relative(cwd, path.resolve(cwd, p || ".")) || ".";
   if (name === "bash") return a.command || "";
@@ -817,13 +818,40 @@ const MACHINE = (() => {
 const today = () => new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 // Lean profile (small models: 14B or less, or 16k context or less): fewer tools and a shorter prompt, because too many choices
 // confuse small models. Browser, media, helper and MCP tools come back for the rest of the session once a message asks for them.
-const LEAN_TOOLS = new Set(["read_file", "write_file", "edit_file", "edit_lines", "list_files", "grep", "bash", "processes", "update_plan", "web_fetch", "ask_user", "rename_chat"]);
+const LEAN_TOOLS = new Set(["read_file", "write_file", "edit_file", "edit_lines", "list_files", "grep", "bash", "processes", "update_plan", "web_fetch", "ask_user", "rename_chat", "remember"]);
 const LEAN_DROP = ["- You can create media", "- To see how a web page", "- For broad exploration", "- Skills are reusable", "- You also have tools from MCP"];
 export const WIDE_WORDS = /\b(html|web ?page|website|site|game|browser|css|canvas|screenshot|play ?test|ui|button|image|picture|icon|sprite|sound|music|voice|video|3d|blender|search|look up|latest|news|skill|helper|mcp)\b/i;
-function systemPrompt(cwd, cfg, studio, mcp = [], lean = false) {
+// Memory: what Moltro remembers about the user from chat to chat, one "- " line per note in ~/.moltro/memory.md. The model adds
+// notes with the remember tool; the user can read, edit or clear the file (/memory). It's read once when a chat starts and stays
+// the same for that chat: changing the top of the prompt mid-chat would throw away the server's cached prompt.
+export const MEMORY_FILE = path.join(os.homedir(), ".moltro", "memory.md"), MEMORY_MAX = 2000;
+export const readMemory = (file = MEMORY_FILE) => { try { return fs.readFileSync(file, "utf8").trim(); } catch { return ""; } };
+const noteText = l => l.replace(/^\s*[-*]\s*/, "").trim();
+// Add a note, or with replaces, swap the one note containing those words for it (an empty note removes that one).
+export function remember(note, replaces, file = MEMORY_FILE) {
+  note = noteText(String(note ?? "").replace(/\s+/g, " "));
+  if (note.length > 300) return { error: "Keep a note to one short line (300 characters at most)." };
+  const lines = readMemory(file).split("\n").filter(l => noteText(l));
+  let i = -1;
+  if (replaces) {
+    const hits = lines.map((l, k) => (l.toLowerCase().includes(String(replaces).toLowerCase()) ? k : -1)).filter(k => k >= 0);
+    if (hits.length !== 1) return { error: hits.length ? `"${replaces}" is in ${hits.length} notes: use more of the note's words.` : `No note contains "${replaces}".` };
+    i = hits[0];
+  } else if (!note) return { error: "Give the note to remember." };
+  if (note && lines.some((l, k) => k !== i && noteText(l).toLowerCase() === note.toLowerCase())) return { same: true };
+  const next = [...lines];
+  if (i < 0) next.push("- " + note); else if (note) next[i] = "- " + note; else next.splice(i, 1);
+  const text = next.join("\n");
+  if (text.length > MEMORY_MAX && text.length > lines.join("\n").length) return { error: `Memory is full (${MEMORY_MAX} characters). Replace or remove an old note with replaces instead of adding one.` };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text ? text + "\n" : "");
+  return { note, old: i >= 0 ? noteText(lines[i]) : null };
+}
+function systemPrompt(cwd, cfg, studio, mcp = [], lean = false, memory = "") {
   const skills = loadSkills(cwd), servers = mcp.filter(s => s.status === "ready");
   let notes = "";
   try { notes = "\n\nProject notes from MOLTRO.md:\n" + fs.readFileSync(path.join(cwd, "MOLTRO.md"), "utf8"); } catch {}
+  if (memory) notes += `\n\nWhat you remember about the user from earlier chats (your memory: you saved these with remember, and the user can read and edit them). Go by them, but what the user says now wins:\n${memory}`;
   const text = systemText(cwd, cfg, studio, servers, skills, notes);
   return lean ? text.split("\n").filter(l => !LEAN_DROP.some(d => l.startsWith(d))).join("\n") : text;
 }
@@ -940,11 +968,13 @@ export class Agent {
     this.onMedia = () => {};
     this.noEffort = new Set();
     this.bare = false; // chat only (⌥C): no system prompt and no tools, so replies start fast; set by the UI
+    this.memoryFile = MEMORY_FILE; // check.js points it elsewhere
     this.reset();
   }
   reset() {
     this.wide = false; // lean profile: set for the session once a message needs the browser, media or helper tools
-    this.messages = [{ role: "system", content: systemPrompt(this.cwd, this.cfg, this.studio, this.mcp, this.lean) }];
+    this.memory = readMemory(this.memoryFile); // this chat's copy of the memory (see MEMORY_FILE)
+    this.messages = [{ role: "system", content: systemPrompt(this.cwd, this.cfg, this.studio, this.mcp, this.lean, this.memory) }];
     this.entries = []; this.plan = null; this.busy = false; this.current = null; this.queue = [];
     this.tps = 0; this.lastTokens = 0; this.workedMs = 0; this.always = {}; this.fails = new Map(); this.pendingImages = []; this.turnOrig = new Map(); this.told = null; this.checkpoints = []; this.rolledBack = new Set(); this.trimmedAt = 0;
   }
@@ -1008,7 +1038,11 @@ export class Agent {
     if (this.cfg.temperature != null) s.temperature = this.cfg.temperature;
     return s;
   }
-  refreshPrompt() { if (this.sub) return; this.messages[0].content = systemPrompt(this.cwd, this.cfg, this.studio, this.mcp, this.lean && !this.wide); }
+  refreshPrompt() {
+    if (this.sub) return;
+    if (this.messages.length === 1) this.memory = readMemory(this.memoryFile); // nothing sent yet: pick up edits; after that the chat keeps its copy
+    this.messages[0].content = systemPrompt(this.cwd, this.cfg, this.studio, this.mcp, this.lean && !this.wide, this.memory);
+  }
   add(e) { this.entries.push(e); this.onChange(); return e; }
   workedNow() { return this.workedMs + (this.busy ? Date.now() - this.busyStart : 0); }
   // Rough estimate until the server reports real usage; an image counts as ~1k tokens, not its base64 length.
@@ -1198,6 +1232,13 @@ export class Agent {
       if (!n) return { output: "Error: give the chat a name.", error: true };
       this.onRename?.(n);
       return { output: `Renamed the chat to "${n}".` };
+    }
+    if (name === "remember") { // Moltro's own file, so no permission; the chat always shows what was saved
+      const r = remember(args.note, args.replaces, this.memoryFile);
+      if (r.error) return { output: `Error: ${r.error}`, error: true };
+      if (r.same) return { output: "That's already in your memory." };
+      this.add({ type: "info", color: "tan", text: r.note ? `✻ Remembered: ${r.note}${r.old ? ` (was: ${r.old})` : ""} · /memory` : `✻ Forgot: ${r.old} · /memory` });
+      return { output: r.note ? "Saved to your memory. You'll see it from the next chat on." : "Removed from your memory." };
     }
     if (name === "update_plan") { const r = this.tools.update_plan(args); this.plan = r.plan.length ? r.plan : null; this.onChange(); return r; }
     const mcp = this.mcpLookup(name);

@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { makeTools, splitThink, Agent, ggufSampling, listModels, htmlToText, parseArgs, textToolCalls, checkFile, SAFE_CMD, RISKY_CMD, preview, testCommand, checkText } from "./agent.js";
+import { makeTools, splitThink, Agent, remember, readMemory, ggufSampling, listModels, htmlToText, parseArgs, textToolCalls, checkFile, SAFE_CMD, RISKY_CMD, preview, testCommand, checkText } from "./agent.js";
 import { saveSkill, loadSkills } from "./skills.js";
-import { shellKinds } from "./tui.js";
+import { shellKinds, tide, waveRow, strip } from "./tui.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moltro-check-"));
 const t = makeTools(dir);
@@ -231,6 +231,27 @@ assert.ok(!fs.existsSync(path.join(dir, "__pycache__")), "python check must not 
   assert.deepEqual(sent.at(-1).chat_template_kwargs, { enable_thinking: false });
   a.cfg.provider = prov; a.cfg.effort = "medium";
   delete a.post;
+  // memory: remember adds, skips repeats, replaces and drops notes, and stops at the size cap. A chat reads it when it
+  // starts; a note saved mid-chat shows in the chat, leaves this chat's prompt alone (the server's cache), and is in the next
+  const mem = path.join(d, "memory.md"); a.memoryFile = mem;
+  assert.deepEqual(remember("Uses pnpm, not npm", null, mem), { note: "Uses pnpm, not npm", old: null });
+  assert.equal(remember("- uses PNPM, not npm", null, mem).same, true);
+  remember("Projects live in ~/Desktop", null, mem);
+  assert.match(remember("x", "nothing like this", mem).error, /No note/);
+  assert.equal(remember("Uses bun", "pnpm", mem).old, "Uses pnpm, not npm");
+  assert.equal(fs.readFileSync(mem, "utf8"), "- Uses bun\n- Projects live in ~/Desktop\n");
+  remember("", "Desktop", mem); assert.equal(readMemory(mem), "- Uses bun");
+  for (let k = 0; remember(`filler ${k} ${"x".repeat(200)}`, null, mem).note; k++);
+  assert.match(remember("y".repeat(250), null, mem).error, /full/);
+  fs.writeFileSync(mem, "- Uses bun\n");
+  a.reset(); assert.match(a.messages[0].content, /remember about the user[\s\S]*- Uses bun/);
+  let step = 0; const call = (name, args) => new Response(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name, arguments: JSON.stringify(args) } }] } }] })}\n\ndata: [DONE]\n\n`);
+  a.post = async () => (step++ ? say("ok") : call("remember", { note: "Likes short answers" }));
+  await a.run("I like short answers", ok);
+  assert.match(readMemory(mem), /Likes short answers/); assert.ok(a.entries.some(e => e.text?.startsWith("✻ Remembered: Likes short answers")));
+  const p0 = a.messages[0].content; assert.ok(!p0.includes("Likes short answers")); a.refreshPrompt(); assert.equal(a.messages[0].content, p0);
+  a.reset(); assert.match(a.messages[0].content, /- Likes short answers/);
+  delete a.post;
   fs.rmSync(d, { recursive: true, force: true });
 }
 console.log("tools ok");
@@ -240,6 +261,13 @@ const kinds = s => shellKinds(s).filter((k, i, a) => k && k !== a[i - 1]).join("
 assert.equal(kinds("!git log --oneline | grep 'fix it' > out.txt 2>&1 && echo $HOME"), "bang cmd arg flag op cmd str op arg op op cmd var");
 assert.equal(kinds("  !ls -la"), "bang cmd flag");
 assert.equal(shellKinds("no bang").every(k => k === null), true);
+
+// Tide is 8 braille cells; the dot wave fills exactly the cells it's given and sits low (nothing in the top row)
+assert.ok(/^[\u2800-\u28ff]{8}$/.test(strip(tide(1234, 0))) && /^[\u2800-\u28ff]{8}$/.test(strip(tide(1234, 60))));
+{
+  const row = y => [...strip(waveRow(0, 80, y, 20, 5000))];
+  assert.equal(row(19).length, 80); assert.ok(row(19).some(c => c > "\u2800")); assert.equal(row(0).join("").trim(), "");
+}
 
 if (process.argv[2] === "live") {
   const m = (await listModels()).find(x => x.tools !== false);
