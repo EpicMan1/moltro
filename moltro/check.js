@@ -6,6 +6,7 @@ import path from "node:path";
 import { makeTools, splitThink, Agent, remember, readMemory, ggufSampling, listModels, htmlToText, parseArgs, textToolCalls, checkFile, SAFE_CMD, RISKY_CMD, preview, testCommand, checkText } from "./agent.js";
 import { saveSkill, loadSkills } from "./skills.js";
 import { shellKinds, tide, waveRow, strip } from "./tui.js";
+import { calc } from "./math.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moltro-check-"));
 const t = makeTools(dir);
@@ -251,6 +252,34 @@ assert.ok(!fs.existsSync(path.join(dir, "__pycache__")), "python check must not 
   assert.match(readMemory(mem), /Likes short answers/); assert.ok(a.entries.some(e => e.text?.startsWith("✻ Remembered: Likes short answers")));
   const p0 = a.messages[0].content; assert.ok(!p0.includes("Likes short answers")); a.refreshPrompt(); assert.equal(a.messages[0].content, p0);
   a.reset(); assert.match(a.messages[0].content, /- Likes short answers/);
+  delete a.post;
+  // calc: exact numbers, every kind of hard problem, plain errors, no reach into JavaScript; the model calls it and the chat shows the numbers
+  const out = s => calc(s).output, num = s => Number(out(s).split(" = ").at(-1));
+  assert.equal(out("2^100"), "2^100 = 1267650600228229401496703205376");
+  assert.equal(out("0.1 + 0.2 == 0.3; 1/3 + 1/6; 2/3 + 1"), "0.1 + 0.2 == 0.3 = true\n1/3 + 1/6 = 0.5\n2/3 + 1 = 5/3 (≈ 1.66666666666667)");
+  assert.match(out("50!"), /= 30414093201713378043612608166064768844377641568960512000000000000$/);
+  assert.equal(out("x = 3; f(t) = t^2 + 1; f(x) * 2").split("\n").at(-1), "f(x) * 2 = 20");
+  assert.equal(out("x^2 - 5x + 6 = 0"), "x^2 - 5x + 6 = 0 → x = [2, 3]");
+  assert.equal(num("solve(cos(x) = x, x, 1)"), 0.739085133215161);
+  assert.equal(num("integrate(sin(x), x, 0, pi)"), 2);
+  assert.ok(Math.abs(num("integrate(exp(-x^2), x, -inf, inf)") - Math.sqrt(Math.PI)) < 1e-13);
+  assert.equal(num("diff(x^3, x, 2)"), 12); assert.equal(num("diff(sin(x), x, 0, 2)"), 0);
+  assert.equal(num("limit(sin(x)/x, x, 0)"), 1); assert.equal(num("limit(sqrt(x+1) - sqrt(x), x, inf)"), 0);
+  assert.match(out("limit(1/x, x, 0)"), /left it's -inf, from the right inf/);
+  assert.match(out("linsolve([[2, 1], [1, 3]], [3, 5]); det([[1, 2], [3, 4]]); [[1, 2], [3, 4]]^-1"), /= \[0\.8, 1\.4\]\n.* = -2\n.* = \[\[-2, 1\], \[1\.5, -0\.5\]\]$/);
+  assert.match(out("factor(2^64 + 1); isprime(2^61 - 1); roots(1, 0, 1)"), /= 274177 × 67280421310721\n.* = true\n.* = \[0 \+ 1i, 0 - 1i\]$/);
+  assert.match(out("nsolve([x + y = 3, x*y = 2], [x, y], [0, 3])"), /= x = 1, y = 2$/);
+  assert.equal(num("2^200 mod 1000000007"), 499445072); assert.equal(num("mod(-7, 3)"), 2);
+  assert.equal(num("pstdev([2, 4, 4, 4, 5, 5, 7, 9])"), 2); assert.equal(num("sum(k, k, 1, 100)"), 5050);
+  assert.match(out("sum(1/k^2, k, 1, inf)"), /≈ 1\.644934066\d* \(good to about \d+ digits/);
+  assert.match(out("solve(1/x = 0, x)"), /no real solution/);
+  for (const [bad, why] of [["1/0", /division by zero/], ["sqrt(-4)", /isn't real/], ["2^1000000", /too big/], ["sum(1/k, k, 1, inf)", /doesn't converge/],
+    ["integrate(1/x, x, 0, 1)", /diverges/], ["toString(1)", /unknown function/], ["constructor", /unknown name/], ["x + y = 2", /2 unknowns/]])
+    assert.ok(calc(bad).error && why.test(calc(bad).output), bad);
+  step = 0; a.post = async () => (step++ ? say("ok") : call("calc", { expression: "2^64; 1/3 + 1/6" }));
+  await a.run("what's 2^64 and 1/3 + 1/6?", ok);
+  const ce = a.entries.findLast(e => e.type === "tool"); assert.equal(ce.label, "Calc"); assert.deepEqual(ce.tail, ["2^64 = 18446744073709551616", "1/3 + 1/6 = 0.5"]);
+  assert.equal(a.messages.findLast(m => m.role === "tool").content, "2^64 = 18446744073709551616\n1/3 + 1/6 = 0.5");
   delete a.post;
   fs.rmSync(d, { recursive: true, force: true });
 }

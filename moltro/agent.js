@@ -7,6 +7,7 @@ import { mcpFnName } from "./mcp.js";
 import { playtest } from "./browser.js";
 import { spawn } from "node:child_process";
 import { loadSkills, saveSkill } from "./skills.js";
+import { calc as runCalc } from "./math.js";
 
 // Ollama sends a tool call in one piece once it's finished, so writing a big file can mean minutes with no data.
 // Node's fetch gives up after 5 minutes of silence ("terminated"), so swap in a dispatcher with no idle timeouts.
@@ -367,6 +368,7 @@ export const TOOLS = [
   fn("bash", "Run a shell command in the working directory and return its output and exit code. Foreground commands are killed after 10 minutes and get no input (use -y style flags); use background: true for anything longer (downloads like ollama pull, installs, big builds) and for servers and watchers.", { command: str(), background: { type: "boolean", description: "keep it running past 10 minutes (downloads, installs, dev servers, watchers); read its output later with the processes tool" } }, ["command"]),
   fn("web_search", "Search the web. Returns titles, URLs and text snippets.", { query: str(), max_results: { type: "integer", description: "1-10, default 5" } }, ["query"]),
   fn("web_fetch", "Download a web page (http/https) and return its readable text.", { url: str() }, ["url"]),
+  fn("calc", "Work out math exactly. Use it for every number you report, even simple arithmetic: never do math in your head. Whole numbers of any size, fractions and decimals stay exact (0.1 + 0.2 = 0.3, 2^200 in full); sqrt, sin, ln and friends give 15 digits. Several lines (or ;) run in order, and later ones can use earlier ones: x = 3; f(t) = t^2 + 1; f(x) * 2. Operators: + - * / ^ % (remainder) ! and implicit products like 2x or 3(x + 1); compare with == != < > <= >=. Constants: pi, e, tau, phi, inf. Functions: sqrt cbrt root(x, n) abs exp ln log(x) log(x, base) log2, sin cos tan sec csc cot asin acos atan atan2 sinh cosh tanh (radians; deg() and rad() convert), floor ceil round(x, digits) trunc min max mod, gcd lcm ncr npr factorial fib, isprime factor divisors totient nextprime prevprime primes(a, b) primepi base(n, b), gamma erf, if(cond, a, b). Lists [1, 2, 3] and matrices [[1, 2], [3, 4]]: arithmetic works item by item, A * B multiplies matrices, A^-1 inverts; det inv transpose trace rank identity dot cross norm, linsolve(A, b) solves Ax = b exactly. Statistics: sum mean median mode var stdev (sample) pvar pstdev (population) percentile(list, p) corr linreg(xs, ys) normcdf(x, mu, sd) normpdf norminv count sort. Equations and calculus (numeric results): an equation on its own line is solved for its one unknown (x^2 - 5x + 6 = 0); solve(eq, x) finds every real root in -1000..1000, solve(eq, x, a, b) in a..b, solve(eq, x, guess) the one near guess; nsolve([eq1, eq2], [x, y], [guess1, guess2]) solves a system; roots(1, 0, -2) gives every root of x^2 - 2, complex ones too; integrate(expr, x, a, b) (a or b can be -inf or inf); diff(expr, x, at) and diff(expr, x, at, n) for the nth derivative; limit(expr, x, a); sum(expr, k, a, b) and prod(expr, k, a, b) (b can be inf for sum); seq(expr, k, a, b) lists values. It can't simplify or rearrange formulas symbolically: for that, run python3 with sympy through bash.", { expression: str("the math, like: integrate(x^2, x, 0, 3) or 17.5% of 240 written as 0.175 * 240") }, ["expression"]),
   fn("generate", "Make media with the user's own local generators: an image (optionally with a transparent background), speech (the prompt is read aloud), a sound effect, music (a song or instrumental), a short video, a 3D model from an image, or remove_background from an existing image. The result is shown to the user automatically. It runs in the background: you get a job number at once and can keep working (or finish your reply); when it's done the user sees it and you're told its file path. Set wait: true only when you need the file before you can continue (e.g. to put the image in a page).", {
     wait: { type: "boolean", description: "true: wait for the file and get its path back now. Default false: run in the background" },
     kind: { type: "string", enum: ["image", "remove_background", "speech", "sound", "music", "video", "3d"] },
@@ -431,7 +433,7 @@ function lineEdits(a, count) {
   return out;
 }
 const newLines = t => (t === "" ? [] : t.replace(/\r/g, "").replace(/\n$/, "").split("\n"));
-const HELPER_TOOLS = new Set(["read_file", "list_files", "grep", "web_search", "web_fetch", "screenshot_page", "playtest"]);
+const HELPER_TOOLS = new Set(["read_file", "list_files", "grep", "web_search", "web_fetch", "screenshot_page", "playtest", "calc"]);
 const SKIP = new Set([".git", "node_modules"]);
 // Shell commands that are clearly read-only (one command, no redirects, pipes or substitutions), and ones that always ask.
 // Commands that would erase a whole disk or the home folder: asked about even in full access.
@@ -560,6 +562,10 @@ export function makeTools(cwd, webKey = () => null) {
   const changedMsg = p => `${rel(p)} changed since you last read it (the user, a command or another tool edited it). Read it again first.`;
   return {
     touch: remember, // not a tool: after Moltro itself rewrites a file (a rolled-back edit), it still counts as read
+    calc({ expression }) { // the results go in the chat too, so the user sees the real numbers, not just the model's retelling
+      const r = runCalc(expression), lines = r.output.split("\n");
+      return lines.length > 1 || r.summary.endsWith("…") ? { ...r, tail: lines.length > 8 ? [...lines.slice(0, 7), `… ${lines.length - 7} more`] : lines } : r;
+    },
     read_file({ path: p, offset = 1, limit = 2000 }) {
       const f = abs(p), lines = fileLines(fs.readFileSync(f, "utf8"));
       offset = Math.max(1, Math.floor(Number(offset)) || 1); limit = Math.max(1, Math.floor(Number(limit)) || 2000);
@@ -782,13 +788,14 @@ Otherwise reply with a numbered list of at most 8 concrete problems, most import
 const PLAN_REVIEW_PROMPT = `You review a coding agent's plan before it starts working. You get the user's request and the plan.
 If the plan will fully and correctly do the request, reply with exactly: APPROVED
 Otherwise reply with a numbered list of at most 5 concrete changes to the plan: missing requirements, wrong approach, edge cases it ignores, missing testing. No praise, no rewriting the whole plan.`;
-const LABEL = { reviewer: "Review", ask_user: "Questions", rename_chat: "Rename", remember: "Remember",  playtest: "Playtest", processes: "Processes", delegate: "Helper", screenshot_page: "Screenshot", save_skill: "Skill", open_in_browser: "Open", generate: "Generate", read_file: "Read", write_file: "Write", edit_file: "Edit", edit_lines: "Edit", list_files: "List", grep: "Grep", bash: "Bash", web_search: "Search", web_fetch: "Fetch" };
+const LABEL = { reviewer: "Review", ask_user: "Questions", rename_chat: "Rename", remember: "Remember", calc: "Calc",  playtest: "Playtest", processes: "Processes", delegate: "Helper", screenshot_page: "Screenshot", save_skill: "Skill", open_in_browser: "Open", generate: "Generate", read_file: "Read", write_file: "Write", edit_file: "Edit", edit_lines: "Edit", list_files: "List", grep: "Grep", bash: "Bash", web_search: "Search", web_fetch: "Fetch" };
 function argLabel(cwd, name, a) {
   const r = p => path.relative(cwd, path.resolve(cwd, p || ".")) || ".";
   if (name === "bash") return a.command || "";
   if (name === "web_search") return `"${a.query || ""}"`;
   if (name === "generate") return `${a.kind}: "${String(a.prompt || a.image || "").slice(0, 60)}"`;
   if (name === "web_fetch") return a.url || "";
+  if (name === "calc") return String(a.expression || "").replace(/\s+/g, " ").slice(0, 80);
   if (name === "open_in_browser") return a.target || "";
   if (name === "save_skill") return "@" + (a.name || "");
   if (name === "delegate") return String(a.task || "").replace(/\s+/g, " ").slice(0, 80);
@@ -818,7 +825,7 @@ const MACHINE = (() => {
 const today = () => new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 // Lean profile (small models: 14B or less, or 16k context or less): fewer tools and a shorter prompt, because too many choices
 // confuse small models. Browser, media, helper and MCP tools come back for the rest of the session once a message asks for them.
-const LEAN_TOOLS = new Set(["read_file", "write_file", "edit_file", "edit_lines", "list_files", "grep", "bash", "processes", "update_plan", "web_fetch", "ask_user", "rename_chat", "remember"]);
+const LEAN_TOOLS = new Set(["read_file", "write_file", "edit_file", "edit_lines", "list_files", "grep", "bash", "processes", "update_plan", "web_fetch", "ask_user", "rename_chat", "remember", "calc"]);
 const LEAN_DROP = ["- You can create media", "- To see how a web page", "- For broad exploration", "- Skills are reusable", "- You also have tools from MCP"];
 export const WIDE_WORDS = /\b(html|web ?page|website|site|game|browser|css|canvas|screenshot|play ?test|ui|button|image|picture|icon|sprite|sound|music|voice|video|3d|blender|search|look up|latest|news|skill|helper|mcp)\b/i;
 // Memory: what Moltro remembers about the user from chat to chat, one "- " line per note in ~/.moltro/memory.md. The model adds
@@ -886,6 +893,7 @@ The user can switch the mode (Read-only, Ask first, Edit freely, Full access) an
 - Read a file before you edit it. Use edit_file for targeted changes (copy old_string exactly), or edit_lines to change lines by the numbers read_file showed (handy when the exact text is hard to copy), and write_file for new files or full rewrites. Keep each write_file under about 400 lines: for anything bigger, write the first part, then add the rest with edit_file, or split it into several files. One huge write is slow and can go wrong halfway.
 - Keep your thinking short: plan in a few lines, then act. Never draft a whole file or long code in your thinking; write code only inside the write_file / edit_file call. Thinking has a length limit, and a file drafted there gets cut off halfway.
 - Before you start a task, list for yourself every requirement in the user's request; before you finish, check each one against what you actually did.
+- Never do math in your head, not even simple arithmetic (totals, percentages, unit conversions, dates): work out every number with calc and report its result as given. calc handles hard problems too: equations, systems, calculus, matrices, statistics and number theory.
 - Use bash to run commands like tests, builds and git. For servers and watchers (npm run dev, a local web server), use bash with background: true, then processes to read their output or stop them.
 - If the request is vague in a way that changes what you'd build (what kind of game or app, its style, which features, which framework), call ask_user once with 1-4 short questions, each with 2-5 likely options, before starting. Don't ask about things you can reasonably decide yourself or find in the files, and don't ask for clear or small requests.
 - Big tasks (a whole app, game or site, a feature spanning many files, or anything that will take dozens of steps): after any questions, first reply with "Plan:" and a short numbered list of what you'll build and how, end with "Does this plan look good?", and stop there to wait for the user. Build it once they agree. Small or clear tasks: just do them, no plan.

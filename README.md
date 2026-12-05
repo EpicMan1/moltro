@@ -14,6 +14,7 @@ Run `moltro` in any project folder and chat with a local model that can work on 
 - Read, write and edit files, search the project, run shell commands
 - Browse the web, screenshot pages, and play-test web apps like a person (clicks, keys, typing)
 - Make media with your local generators, use MCP apps, and send out helper agents
+- Do math with a real calculator, never in its head: exact big numbers and fractions, equations, calculus, matrices, statistics
 
 **What keeps small models on track**
 - Broken tool calls are repaired, and edits that almost match still land
@@ -66,6 +67,7 @@ Self-test: `node check.js`. Settings and chats live in `~/.moltro/`.
 |---|---|
 | `moltro/bin/moltro.js` | The coding agent's terminal UI |
 | `moltro/agent.js` | The brain: providers, tools, the agent loop, checks |
+| `moltro/math.js` | The calc tool's math engine (no eval: it parses the math itself) |
 | `moltro/bin/moltromedia.js`, `moltro/media.js` | The media studio |
 | `moltro/skills/` | The built-in skills |
 | `moltro/general knowledge and purpose.txt` | The full technical guide: read this to change the code |

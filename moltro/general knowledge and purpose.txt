@@ -101,7 +101,7 @@ them (e.g. a raw GGUF like groot) get the family's recommended temperature/top_p
 non-thinking 0.7/0.8, Qwen-Coder 0.7/0.8, Gemma 1.0/0.95). Ollama's /v1 endpoint drops top_k/min_p.
 
 LEAN PROFILE: models of 14B or less, or loaded with 16k context or less, get fewer tools (read, write,
-edit, edit_lines, list, grep, bash, processes, update_plan, web_fetch, ask_user), a shorter system
+edit, edit_lines, list, grep, bash, processes, update_plan, web_fetch, ask_user, calc), a shorter system
 prompt and 250-line read windows. Shown as [lean] in the top bar. Once a message mentions a web page,
 game, image, browser, search etc., the full tool set comes back for the rest of the session.
 
@@ -130,6 +130,10 @@ Moltro shows those instead of an empty reply.
   processes        read output of / stop background commands
   web_search       only when a Tavily or Ollama web-search key is set (/websearch)
   web_fetch        read a web page
+  calc             all math (the prompt forbids mental math). math.js parses it itself, no eval:
+                   exact BigInt fractions, equations (solve/nsolve/roots), integrate/diff/limit/sum,
+                   matrices, statistics, primes and factoring. Numeric, not symbolic (sympy via bash for
+                   that). 5-second budget. Its result lines show under the tool line in the chat.
   screenshot_page  screenshot a URL or local HTML file
   playtest         use a page like a person: keys (including holding), clicks, typing,
                    drag, scroll, eval JavaScript; returns screenshots and console errors
