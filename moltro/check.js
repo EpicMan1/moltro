@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { makeTools, splitThink, Agent, ggufSampling, listModels, htmlToText, parseArgs, textToolCalls, checkFile, SAFE_CMD, RISKY_CMD, preview, testCommand, checkText } from "./agent.js";
 import { saveSkill, loadSkills } from "./skills.js";
+import { shellKinds } from "./tui.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "moltro-check-"));
 const t = makeTools(dir);
@@ -205,9 +206,29 @@ assert.ok(!fs.existsSync(path.join(dir, "__pycache__")), "python check must not 
   a.lean = true; a.reset();
   assert.ok(!a.toolDefs().some(t => t.function.name === "playtest")); assert.ok(a.toolDefs().some(t => t.function.name === "ask_user"));
   a.wide = true; assert.ok(a.toolDefs().some(t => t.function.name === "playtest"));
+  // chat only (⌥C): no system prompt or tools in the request, and a tool call written as text doesn't run; off, both are back
+  a.lean = false; a.reset();
+  const seen = [], say = t => new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\ndata: [DONE]\n\n`);
+  a.post = async b => (seen.push(b), say('{"name": "write_file", "arguments": {"path": "bare.txt", "content": "x"}}'));
+  a.bare = true; await a.run("hi", ok);
+  assert.deepEqual(seen[0].tools, []); assert.ok(seen[0].messages.every(m => m.role !== "system")); assert.ok(!fs.existsSync(path.join(d, "bare.txt")), "chat only ran a tool call");
+  a.post = async b => (seen.push(b), say("hello")); a.bare = false; await a.run("hi again", ok);
+  assert.ok(seen.at(-1).tools.length); assert.equal(seen.at(-1).messages[0].role, "system");
+  // an empty reply (a broken Ollama runner answers 200 with nothing; a bad stop word ends it after one token) is said out loud
+  a.post = async () => new Response(""); await a.run("hi", ok);
+  assert.match(a.entries.at(-1).text, /empty reply \(no output at all\).*server\.log/);
+  a.post = async () => new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: "" } }], usage: { prompt_tokens: 9, completion_tokens: 1 } })}\n\ndata: [DONE]\n\n`); await a.run("hi", ok);
+  assert.match(a.entries.at(-1).text, /empty reply \(it stopped after 1 token\)/);
+  delete a.post;
   fs.rmSync(d, { recursive: true, force: true });
 }
 console.log("tools ok");
+
+// a !command in the input box is colored by what each word is (runs of one kind, spaces skipped)
+const kinds = s => shellKinds(s).filter((k, i, a) => k && k !== a[i - 1]).join(" ");
+assert.equal(kinds("!git log --oneline | grep 'fix it' > out.txt 2>&1 && echo $HOME"), "bang cmd arg flag op cmd str op arg op op cmd var");
+assert.equal(kinds("  !ls -la"), "bang cmd flag");
+assert.equal(shellKinds("no bang").every(k => k === null), true);
 
 if (process.argv[2] === "live") {
   const m = (await listModels()).find(x => x.tools !== false);

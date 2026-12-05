@@ -10,7 +10,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { Agent, startPowerLog, powerInfo, loadConfig, saveConfig, listModels, webKey, studioKinds, openInBrowser, splitThink, stopProcesses, PROVIDERS, PROVIDER_NAMES, STUDIO, findLmStudio, isLoaded, loadModel, unloadModel, loadedModels, cleanTerm } from "../agent.js";
 import { MASCOT, MASCOT_CELLS } from "../sprites.js";
-import { E, rgb, fg, bgc, strip, cw, width, fit, wrap, clip, secs, thumbLines as thumbPixels, clipboardImageRaw } from "../tui.js";
+import { E, rgb, fg, bgc, strip, cw, width, fit, wrap, clip, secs, thumbLines as thumbPixels, clipboardImageRaw, shellKinds } from "../tui.js";
 import { McpServer, loadMcpConfig, MCP_CONFIG } from "../mcp.js";
 import { loadSkills, GLOBAL_SKILLS } from "../skills.js";
 import { voice, loadVoice, unloadVoice, startRecording, transcribe, seconds } from "../voice.js";
@@ -22,8 +22,8 @@ if (!out.isTTY || !inp.isTTY) { console.error("moltro needs an interactive termi
 const THINK = `${E}29m`; // a no-op style code tagging open thinking lines, so a click on one can close it (plain[] has it stripped)
 const C = {
   tan: fg("#ebb865"), tanL: fg("#f8d892"), tanD: fg("#a8895a"), dim: fg("#6b7385"), mute: fg("#454c5c"), line: fg("#2f3544"),
-  grn: fg("#7ee787"), red: fg("#ff7b72"), blu: fg("#79c0ff"), yel: fg("#f0d35b"), w: fg("#ffffff"),
-  b: s => `${E}1m${s}${E}22m`, inv: s => `${E}7m${s}${E}27m`, add: bgc("#12261a"), del: bgc("#2b1416"),
+  grn: fg("#7ee787"), red: fg("#ff7b72"), blu: fg("#79c0ff"), yel: fg("#f0d35b"), pur: fg("#bc8cff"), w: fg("#ffffff"),
+  b: s => `${E}1m${s}${E}22m`, inv: s => `${E}7m${s}${E}27m`, add: bgc("#12261a"), del: bgc("#2b1416"), you: bgc("#2d3446"),
 };
 // Markdown tables become boxed tables (columns shrink and wrap to fit); everything else is wrapped and styled line by line.
 const isRow = l => /^\s*\|.*\|\s*$/.test(l || "");
@@ -75,11 +75,12 @@ const COMMANDS = [
   ["/sessions", "open, rename or delete past chats", "Chat"], ["/rename", "the model names this chat · /rename <name> for your own", "Chat"], ["/compact", "summarize the chat to free up context", "Chat"],
   ["/handoff", "new window with a drafted hand-off · [next prompt]", "Chat"], ["/rewind", "undo back to a message · esc esc", "Chat"], ["/btw", "side question that doesn't interrupt · /btw <question>", "Chat"],
   ["/clear", "start a fresh chat", "Chat"], ["/delete", "delete this chat and start fresh", "Chat"],
+  ["/notifications", "turn the done alert and status popups on or off", "Chat"],
   ["/skills", "your skills · run one with @name", "Tools"], ["/mcp", "connected MCP servers and tools", "Tools"],
   ["/media", "open Moltro Media (pictures, video, music…) in a new window", "Tools"], ["/websearch", "turn on web search (Tavily or Ollama key)", "Tools"], ["/gallery", "everything Moltro has made, in your browser", "Tools"],
   ["/stats", "speed, tokens, busiest days", "Info"], ["/help", "commands and keys", "Info"], ["/exit", "quit", "Info"],
 ];
-const KEYS = [["⏎", "send"], ["⌥⏎  or  ctrl+j", "new line"], ["esc", "stop Moltro"], ["esc esc", "rewind (empty box)"], ["⇧tab · click a mode below", "change mode"], ["click “effort” below", "open /effort"], ["click the model name at the top", "open /model"], ["↑ ↓", "earlier messages"], ["↑ (while Moltro works)", "edit a queued message"],
+const KEYS = [["⏎", "send"], ["⌥⏎  or  ctrl+j", "new line"], ["esc", "stop Moltro"], ["esc esc", "rewind (empty box)"], ["⇧tab · click a mode below", "change mode"], ["click “effort” below", "open /effort"], ["⌥c · click “chat only” below", "chat only, before the first message: no system prompt or tools, so replies start fast"],["click the model name at the top", "open /model"], ["↑ ↓", "earlier messages"], ["↑ (while Moltro works)", "edit a queued message"],
   ["wheel · ⇧↑↓ · fn↑↓", "scroll"], ["drag over text", "copy it"], ["ctrl+v · drag a file in", "attach an image"], ["hold space", "talk; let go and what you said is typed in, cleaned up"], ["@name", "run a skill"], ["ctrl+o · click", "show or hide the model's thinking"], ["← or tab (empty box)", "use the suggested next message"], ["!command", "run a shell command yourself"], ["ctrl+l", "redraw the screen"], ["ctrl+c", "quit"]];
 // Modes, safest to freest (shift+tab cycles). The keys are what's saved in config; MODE_INFO is what the user sees.
 const MODES = ["plan", "ask", "auto-edit", "full"], EFFORTS = ["low", "medium", "high"];
@@ -135,10 +136,16 @@ const entryKey = (e, W) => (e.type === "thinking" && e.live) || e.status === "as
 function chatLines(W) {
   const L = [];
   for (const e of agent.entries) {
+    if (hidden(e)) continue;
     const key = entryKey(e, W), hit = key && lineCache.get(e);
     if (hit?.key === key) { for (const l of hit.lines) L.push(l); continue; }
     const at = L.length;
-    if (e.type === "user") wrap(e.text, W - 2).forEach((t, i) => L.push((i ? "  " : C.b(C.tan("❯ "))) + t.split(TOKEN_RE).map((p, k) => (k % 2 ? C.dim(p) : p.split(/(@[a-z0-9-]+)/).map((q, j) => (j % 2 ? C.b(C.tan(q)) : C.tan(q))).join(""))).join("")));
+    if (e.type === "user") { // your prompt: a full-width band with a blank row above and below, so it stands apart from replies
+      const band = t => C.you(fit(" " + t, W));
+      L.push(band(""));
+      wrap(e.text, W - 4).forEach((t, i) => L.push(band((i ? "  " : C.b(C.tan("❯ "))) + t.split(TOKEN_RE).map((p, k) => (k % 2 ? C.dim(p) : p.split(/(@[a-z0-9-]+)/).map((q, j) => (j % 2 ? C.b(C.tan(q)) : C.tan(q))).join(""))).join(""))));
+      L.push(band(""));
+    }
     else if (e.type === "assistant") mdLines(e.text.trim(), W - 2).forEach((t, i) => L.push((i ? "  " : C.w("● ")) + t));
     else if (e.type === "btw") {
       const bw = W - 2, row = t => C.tan("│ ") + fit(t, bw - 4) + C.tan(" │");
@@ -191,14 +198,22 @@ function chatLines(W) {
     for (const q of agent.queue) wrap(`⧗ ${q.display}`, W - 4).forEach(t => L.push("  " + C.tanD(t))); // muted prompt color: yours, not sent yet
     L.push(C.mute("  queued · Moltro reads these at its next step · ↑ to edit"), "");
   }
-  if (agent.busy && !live && !asking) {
-    const spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[Math.floor(Date.now() / 90) % 10];
-    const k = agent.compacting, pf = agent.prefill, bar = (pct, w = 20) => C.tan("█".repeat(Math.round(pct / 100 * w))) + C.mute("░".repeat(w - Math.round(pct / 100 * w)));
+  const spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[Math.floor(Date.now() / 90) % 10], bar = (pct, w = 20) => C.tan("█".repeat(Math.round(pct / 100 * w))) + C.mute("░".repeat(w - Math.round(pct / 100 * w)));
+  // A wait we can only estimate (t and expect in seconds): straight to 90% at the expected time, then easing toward 99% if it
+  // runs long. Nothing to expect yet (never measured): an easing curve that's 63% of the way at tau seconds.
+  const eased = (t, expect, tau) => Math.min(99, Math.floor(expect ? (t < expect ? 90 * t / expect : 90 + 9 * (1 - Math.exp(-(t / expect - 1) * 2))) : 100 * (1 - Math.exp(-t / tau))));
+  const ld = agent.loading;
+  if (ld && !asking) { // the model going into memory: at the start of a session, or the first message after it was unloaded
+    const t = (Date.now() - ld.t0) / 1000, expect = ld.expect / 1000;
+    ld.pct = Math.max(ld.pct, eased(t, expect, 15));
+    const left = expect > t ? ` · ~${secs(Math.max(1000, (expect - t) * 1000))} left` : "";
+    L.push(`${C.tan(spin)} ${C.tanL("Loading model")} ${bar(ld.pct)} ${C.tanL(ld.pct + "%")} ${C.dim(`· ${ld.model}${left} · ${secs(Date.now() - ld.t0)}`)}`);
+  } else if (agent.busy && !live && !asking) {
+    const k = agent.compacting, pf = agent.prefill;
     if (pf && !agent.current && !agent.streamingTool && Date.now() - pf.t0 > 500) {
       // with a measured speed: time so far vs the expected wait; before the first measurement, an easing curve
       const t = (Date.now() - pf.t0) / 1000, expect = pf.rate ? pf.need / pf.rate : 0;
-      const r = t / expect; // straight to 90% at the expected time, then easing toward 99% if it runs long
-      pf.pct = Math.max(pf.pct, Math.min(99, Math.floor(expect ? (r < 1 ? 90 * r : 90 + 9 * (1 - Math.exp(-(r - 1) * 2))) : 100 * (1 - Math.exp(-t / 8)))));
+      pf.pct = Math.max(pf.pct, eased(t, expect, 8));
       const left = expect > t ? ` · ~${secs(Math.max(1000, (expect - t) * 1000))} left` : "";
       L.push(`${C.tan(spin)} ${C.tanL("Processing prompt")} ${bar(pf.pct)} ${C.tanL(pf.pct + "%")} ${C.dim(`· ${num(pf.need)} tokens${left} · ${secs(Date.now() - agent.busyStart)} · esc to stop`)}`);
     } else if (k) { // estimated: the wait before the first word, then words written against a typical summary's length
@@ -605,6 +620,7 @@ function jobLines(W) {
 }
 
 /* ---------------- input box ---------------- */
+const SH_TINT = { bang: s => C.b(C.pur(s)), cmd: C.grn, flag: C.blu, str: C.yel, var: C.pur, op: C.pur, arg: C.w }; // see shellKinds
 function inputBlock(bw) {
   const boxW = bw - 6, hint = voiceHint() || (asking && !input ? "↑↓ ⏎  or  y a n" : answering ? "⏎ answer · esc skip" : renaming ? "⏎ save name · esc cancel" : "⏎ send · ⌥⏎ new line");
   // Lay the input out as visual lines of cells: wrap at the box width, and start a new line at every line break
@@ -622,14 +638,16 @@ function inputBlock(bw) {
   const toks = tokenRanges(input), sk = skillRanges(input), inR = (rs, i) => rs.some(([x, y]) => i >= x && i < y);
   const g = !input && ghost && !asking && !answering && !renaming && !picker ? ghost : null;
   if (g) { const h = "← use suggestion"; return [C.line("╭" + "─".repeat(bw - 2) + "╮"), C.line("│ ") + fit(C.tan("❯ ") + C.inv(g[0]) + C.mute(clip(g.slice(1), boxW - h.length - 4)), boxW + 1 - h.length) + " " + C.mute(h) + C.line(" │"), C.line("╰" + "─".repeat(bw - 2) + "╯")]; }
+  // a !command (it runs in your shell when sent): the box turns purple and the command is colored like a shell would
+  const sh = !answering && !renaming && input.trimStart().startsWith("!") ? shellKinds(input) : null, bd = sh ? C.pur : C.line;
   const showHint = rows.length === 1 && width(input) + 1 + hint.length + 1 <= boxW;
   const lines = rows.slice(first, first + 5).map((cells, k) => {
-    const body = cells.map(({ i, ch }) => (i === cursor ? C.inv(ch) : inR(toks, i) ? C.dim(ch) : inR(sk, i) ? C.tan(ch) : C.w(ch))).join("");
-    const pre = k + first === 0 ? C.tan("❯ ") : "  ";
-    if (showHint) return C.line("│ ") + fit(pre + body, boxW + 1 - hint.length) + " " + C.mute(hint) + C.line(" │");
-    return C.line("│ ") + fit(pre + body, boxW + 2) + C.line(" │");
+    const body = cells.map(({ i, ch }) => (i === cursor ? C.inv(ch) : inR(toks, i) ? C.dim(ch) : sh ? (SH_TINT[sh[i]] || C.w)(ch) : inR(sk, i) ? C.tan(ch) : C.w(ch))).join("");
+    const pre = k + first === 0 ? (sh ? C.pur : C.tan)("❯ ") : "  ";
+    if (showHint) return bd("│ ") + fit(pre + body, boxW + 1 - hint.length) + " " + C.mute(hint) + bd(" │");
+    return bd("│ ") + fit(pre + body, boxW + 2) + bd(" │");
   });
-  return [C.line("╭" + "─".repeat(bw - 2) + "╮"), ...lines, C.line("╰" + "─".repeat(bw - 2) + "╯")];
+  return [bd("╭" + "─".repeat(bw - 2) + "╮"), ...lines, bd("╰" + "─".repeat(bw - 2) + "╯")];
 }
 
 // The git branch of the project folder, from .git/HEAD (no git process), checked at most every 5 seconds.
@@ -684,6 +702,11 @@ function hoverTarget(rows, styled) {
 }
 // switch mode; the footer says briefly what the new one does
 function setMode(m) { cfg.mode = m; saveConfig(cfg); flash = { text: `${modeName(m)}: ${MODE_INFO[m][1]}`, until: Date.now() + 2500 }; setTimeout(render, 2550); render(); }
+// chat only (⌥C, or click it in the footer): no system prompt and no tools. Only before the first message: the system prompt
+// can't come or go in the middle of a chat, so once anything is sent (a prompt, or a !command Moltro sees) the switch is gone.
+const chatStarted = () => agent.messages.length > 1; // messages[0] is the system prompt
+function toggleBare() { if (chatStarted()) return; agent.bare = !agent.bare; flash = { text: agent.bare ? "Chat only on: no system prompt or tools, so replies start fast" : "Chat only off: tools are back from the next message", until: Date.now() + 2500 }; setTimeout(render, 2550); render(); }
+const chatOnly = () => (agent.bare ? "◉" : "○") + " chat only";
 // The top bar and the footer: click the model name to open /model, a mode to switch to it, or "effort …" to open /effort.
 // When the window is too narrow to list every mode, the one shown cycles to the next, like ⇧⇥.
 // Returns the clicked span and what the click does.
@@ -694,9 +717,9 @@ function barHit(r, c) {
   const job = jobRows[r];
   if (job?.state === "running" && c < selW) return { span: [r, 2, idxAt(row, selW - 1)], go: () => jobClick(job) };
   if (r !== plain.length - 1 || c >= selW) return null;
-  const all = row.includes("○ "), next = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length];
+  const all = MODES.some(m => m !== cfg.mode && row.includes("○ " + modeName(m))), next = MODES[(MODES.indexOf(cfg.mode) + 1) % MODES.length];
   for (const m of MODES) { const h = at((m === cfg.mode ? "◉ " : "○ ") + modeName(m), () => setMode(all ? m : next)); if (h) return h; }
-  return at("effort " + cfg.effort, () => command("/effort"));
+  return (!chatStarted() && at(chatOnly(), toggleBare)) || at("effort " + cfg.effort, () => command("/effort"));
 }
 const keyOf = t => !t ? "" : t.m ? mkey(t.m) : JSON.stringify(t.spans);
 function copySelection() {
@@ -729,10 +752,12 @@ function draw() {
   const box = inputBlock(W + 1);
   const on = m => (MODE_TINT[m] || C.grn)("◉ " + modeName(m));
   const modes = MODES.map(m => (m === cfg.mode ? on(m) : C.mute("○ " + modeName(m)))).join("  "), mode1 = on(cfg.mode) + C.mute("  ⇧⇥ mode");
-  const fl = flash && Date.now() < flash.until && C.grn("✓ " + flash.text), eff = C.dim("effort ") + C.w(cfg.effort);
-  const vh = voiceHint(), right = (vh && (talk ? C.red : C.tan)(vh)) || fl || eff + C.mute(" · ") + C.dim("worked ") + C.w(secs(agent.workedNow()));
-  // narrower windows: just the current mode, then effort without the time worked, then the mode alone
-  const [ml, rl] = [[modes, right], [mode1, right], [mode1, fl || eff], [mode1, ""]].find(([a, b]) => width(a) + width(b) + 2 <= W) || [mode1, ""];
+  const fl = cfg.popups !== false && flash && Date.now() < flash.until && C.grn("✓ " + flash.text), eff = C.dim("effort ") + C.w(cfg.effort);
+  // the chat only switch, until the chat starts; after that only a plain label, if it's on
+  const chat = chatStarted() ? (agent.bare ? C.tan("chat only") : "") : (agent.bare ? C.tan : C.mute)(chatOnly()), dot = C.mute(" · "), chatDot = chat && chat + dot;
+  const vh = voiceHint(), right = (vh && (talk ? C.red : C.tan)(vh)) || fl || chatDot + eff + dot + C.dim("worked ") + C.w(secs(agent.workedNow()));
+  // narrower windows: just the current mode, then no time worked, then effort (or chat only, when it's on), then the mode alone
+  const [ml, rl] = [[modes, right], [mode1, right], [mode1, fl || chatDot + eff], [mode1, fl || (agent.bare ? chat : eff)], [mode1, ""]].find(([a, b]) => width(a) + width(b) + 2 <= W) || [mode1, ""];
   const footer = " " + ml + " ".repeat(Math.max(1, W - width(ml) - width(rl))) + rl;
   const jobs = jobLines(W), bodyH = rows - 2, chatH = Math.max(1, bodyH - box.length - jobs.length - 1);
   jobRows = Object.fromEntries(shownJobs.map((j, i) => [2 + chatH + i, j])); // the bars sit right under the chat
@@ -744,6 +769,13 @@ function draw() {
   scroll = Math.min(scroll, maxScroll);
   let view = lines.slice(Math.max(0, lines.length - chatH - scroll)).slice(0, chatH);
   if (scroll) view[view.length - 1] = C.tan(`  ↓ ${scroll} more lines · scroll down or ⇧↓`);
+  // A slim scrollbar once the chat is taller than the window: the thumb's size is the share on screen, its place where you are.
+  // It's drawn on the line between the chat and the rail, or in the last column when the rail is hidden.
+  const sb = [];
+  if (lines.length > chatH && !help && !stats) {
+    const th = Math.max(1, Math.round(chatH * chatH / lines.length)), t0 = Math.round((maxScroll - scroll) / maxScroll * (chatH - th));
+    for (let r = 0; r < chatH; r++) sb.push(r >= t0 && r < t0 + th ? C.dim("┃") : C.line("│"));
+  }
   // menus sit on top of the bottom of the chat
   if (help) { const hl = helpLines(W); help.scroll = Math.max(0, Math.min(help.scroll, hl.length - chatH)); view = hl.slice(help.scroll, help.scroll + chatH); }
   else if (stats) { readStats(); const sk = [stats.scope, W, statsCache.size, session.id, Math.floor(Date.now() / 1000)].join("|"), sl = statsMemo.key === sk ? statsMemo.sl : (statsMemo = { key: sk, sl: statsLines(W) }).sl; stats.scroll = Math.max(0, Math.min(stats.scroll, sl.length - chatH)); view = sl.slice(stats.scroll, stats.scroll + chatH); }
@@ -771,8 +803,8 @@ function draw() {
   const R = rail ? railLines() : [];
 
   const frame = [fit(topLine, cols), sep];
-  for (let r = 0; r < bodyH; r++) frame.push(rail ? fit(left[r] || "", chatW) + C.line("│") + fit(R[r] || "", rail) : fit(left[r] || "", cols));
-  plain = frame.map(strip); selW = rail ? chatW : cols; railX = rail ? chatW + 1 : Infinity;
+  for (let r = 0; r < bodyH; r++) frame.push(rail ? fit(left[r] || "", chatW) + (sb[r] || C.line("│")) + fit(R[r] || "", rail) : fit(left[r] || "", cols - 1) + (sb[r] || " "));
+  plain = frame.map(strip); selW = rail ? chatW : cols - 1; railX = rail ? chatW + 1 : Infinity; // selW stops before the scrollbar
   const ht = hoverTarget(plain, frame); hoverKey = keyOf(ht);
   if (ht?.m) R.forEach((_, r) => { if (railHits[r] === ht.m) frame[r + 2] = fit(left[r] || "", chatW) + C.line("│") + hilite(fit(R[r], rail), 1, rail, HOVER); });
   else if (ht) for (const [y, a, b] of ht.spans) frame[y] = hilite(frame[y], a, b, HOVER);
@@ -883,7 +915,7 @@ function loadSession(id) {
   agent.checkpoints = (d.checkpoints || []).map(c => ({ ...c, msgLen: c.msgLen == null ? null : c.msgLen + 1, files: new Map(c.files) }));
   session = { id: d.id, name: d.name, autoName: d.autoName, created: d.created };
   scroll = 0; setMascot("idle");
-  if (d.cwd !== agent.cwd) note(`“${shownName(d)}” was started in ${d.cwd}; files are now read from ${agent.cwd}.`, "tan");
+  if (d.cwd !== agent.cwd) popup(`“${shownName(d)}” was started in ${d.cwd}; files are now read from ${agent.cwd}.`, "tan");
   if (d.model && (d.model !== cfg.model || (d.provider && d.provider !== cfg.provider))) switchTo(d.model, d.provider);
   else warm(true); // same model: make sure it's in memory
 }
@@ -892,7 +924,7 @@ async function switchTo(id, provider) {
   const find = () => models.find(m => m.id === id && (!provider || m.provider === provider));
   if (!find()) models = await listModels();
   const m = find();
-  if (m) useModel(m, true); else note(`This chat last used ${id}, which isn't available now. Staying on ${cfg.model}.`, "dim");
+  if (m) useModel(m, true); else popup(`This chat last used ${id}, which isn't available now. Staying on ${cfg.model}.`, "dim");
 }
 // ask_user: each question is a picker (arrow keys, ⏎). "Type my own answer…" switches the input box to typing an answer.
 // Questions marked multiple: space picks several. Esc skips the rest; the model then decides for itself.
@@ -955,7 +987,7 @@ function openRewind() {
       if (!how) return;
       const r = agent.rewind(i, how);
       if (how.convo) { input = r.text; cursor = input.length; scroll = 0; }
-      note(`Rewound${how.code ? `: restored ${r.files} file${r.files === 1 ? "" : "s"}` : ""}${how.convo ? `${how.code ? " and" : ":"} the chat is back to before that message, which is in the box to edit and resend` : ""}. Changes made by shell commands aren't undone.`, "tan");
+      popup(`Rewound${how.code ? `: restored ${r.files} file${r.files === 1 ? "" : "s"}` : ""}${how.convo ? `${how.code ? " and" : ":"} the chat is back to before that message, which is in the box to edit and resend` : ""}. Changes made by shell commands aren't undone.`, "tan");
       saveSession();
     }, { footer: () => C.mute("↑↓ choose · ⏎ restore · esc cancel") });
   }, { footer: () => C.mute("↑↓ choose · ⏎ pick · esc cancel · files changed by shell commands aren't tracked") });
@@ -965,7 +997,7 @@ function renameSession(id, name) {
   if (id === session.id) { session.name = name; saveSession(); }
   else try { const d = JSON.parse(fs.readFileSync(sessFile(id), "utf8")); d.name = name; fs.writeFileSync(sessFile(id), JSON.stringify(d)); }
   catch { return note("That chat isn't there any more (deleted in another window?).", "red"); }
-  note(`Renamed to “${name}”.`, "tan");
+  popup(`Renamed to “${name}”.`, "tan");
 }
 function deleteSession(id) { // false: it's the open chat and Moltro is working in it
   if (id === session.id && (agent.busy || shellRun)) { note("Moltro is working in that chat. Press esc first, then delete it.", "red"); return false; }
@@ -993,7 +1025,7 @@ function openSessions() {
       if (key.name === "backspace") {
         if (picker.confirm !== picker.idx) { picker.confirm = picker.idx; return true; } // first press: ask
         if (!deleteSession(it.value)) { picker = null; return true; }
-        if (!dropRow(picker.idx)) { picker = null; note("All sessions deleted."); }
+        if (!dropRow(picker.idx)) { picker = null; popup("All sessions deleted."); }
         return true;
       }
       picker.confirm = null;
@@ -1009,6 +1041,10 @@ function openSessions() {
 
 /* ---------------- commands ---------------- */
 const note = (text, color = "dim") => agent.add({ type: "info", text, color });
+// A status line Moltro shows on its own or to confirm a change ("Using …", "Effort: high", "Loaded …"). Hidden while popups
+// are off (/notifications), unless it turns red: errors always show. Notes that answer a command or ask for input stay notes.
+const popup = (text, color = "dim") => agent.add({ type: "info", text, color, popup: true });
+function hidden(e) { return e.popup && e.color !== "red" && cfg.popups === false; } // hoisted: chatLines can run before this line
 // Small models (14B or less, or 16k context or less) get the lean profile: fewer tools, a shorter prompt, smaller reads.
 const setLean = () => { const m = agent.modelInfo; agent.lean = !!((m?.params && m.params <= 14) || (agent.window && agent.window <= 16384)); };
 const autoSeeing = () => models.filter(x => x.caps?.includes("images")).sort((a, b) => (b.loaded === true) - (a.loaded === true) || (a.params || a.bytes / 1e9 || 999) - (b.params || b.bytes / 1e9 || 999))[0];
@@ -1025,7 +1061,7 @@ const syncCaps = () => {
 };
 function useModel(m, load) {
   Object.assign(cfg, { model: m.id, provider: m.provider }); saveConfig(cfg); syncCaps(); render(); warm(load);
-  note(`Using ${m.id} (${PROVIDER_NAMES[m.provider]}).${m.tools === false ? " Heads up: this model can't use tools, so it can only chat." : ""}`, "tan");
+  popup(`Using ${m.id} (${PROVIDER_NAMES[m.provider]}).${m.tools === false ? " Heads up: this model can't use tools, so it can only chat." : ""}`, "tan");
 }
 async function command(line) {
   const [cmd, ...rest] = line.split(/\s+/), arg = rest.join(" ");
@@ -1042,8 +1078,8 @@ async function command(line) {
     case "/speculative-decoding": { // a reviewer model checks each turn's changes (draft and review)
       const set = m => {
         cfg.reviewer = m ? { id: m.id, provider: m.provider } : null; saveConfig(cfg); render();
-        if (!m) return note("Speculative decoding off: no reviewer model.", "tan");
-        note(`Reviewer: ${m.id}. When ${cfg.model} changes files, ${m.id} reviews the diff and ${cfg.model} fixes what it finds (up to 3 rounds).${m.id === cfg.model && m.provider === cfg.provider ? " It's the same model that's doing the work right now, so reviews are skipped until you switch one of them." : ""}`, "tan");
+        if (!m) return popup("Speculative decoding off: no reviewer model.", "tan");
+        popup(`Reviewer: ${m.id}. When ${cfg.model} changes files, ${m.id} reviews the diff and ${cfg.model} fixes what it finds (up to 3 rounds).${m.id === cfg.model && m.provider === cfg.provider ? " It's the same model that's doing the work right now, so reviews are skipped until you switch one of them." : ""}`, "tan");
       };
       models = await listModels();
       if (arg === "off") return set(null);
@@ -1053,7 +1089,7 @@ async function command(line) {
       return m ? set(m) : note(`No model matches "${arg}".`, "red");
     }
     case "/effort": {
-      const set = v => { cfg.effort = v; saveConfig(cfg); agent.refreshPrompt(); note(`Effort: ${v}`, "tan"); };
+      const set = v => { cfg.effort = v; saveConfig(cfg); agent.refreshPrompt(); popup(`Effort: ${v}`, "tan"); };
       if (EFFORTS.includes(arg)) return set(arg);
       // a slider like /temp: ←→ moves the dot, ⏎ keeps it, esc leaves effort as it was. Green (fast) shades to red (careful).
       const about = { low: "Thinking off, quick answers, no extra checks", medium: "Thinks normally and checks its work", high: "Plans first, thinks hardest, then checks and reviews" };
@@ -1079,7 +1115,7 @@ async function command(line) {
       const seeing = models.filter(m => m.caps?.includes("images")), cur = cfg.visionModel;
       const set = v => {
         cfg.visionModel = v; saveConfig(cfg); syncCaps(); render();
-        note(v === "none" ? "Vision model: none. Models that can't see won't get pictures described." : v ? `Vision model: ${v.id}. It describes pictures for models that can't see them.`
+        popup(v === "none" ? "Vision model: none. Models that can't see won't get pictures described." : v ? `Vision model: ${v.id}. It describes pictures for models that can't see them.`
           : `Vision model: auto (${autoSeeing()?.id || "none found"}).`, "tan");
       };
       if (/^(none|off)$/i.test(arg)) return set("none");
@@ -1094,7 +1130,7 @@ async function command(line) {
     case "/max-tokens": {
       // the longest reply (thinking + answer + tool calls) before Moltro cuts it off and asks for smaller steps
       const stops = [2048, 4096, 8192, 16384, 32768, 65536], K = n => `${Math.round(n / 1024)}K`, sug = agent.suggestedMax();
-      const set = v => { cfg.maxTokens = v; saveConfig(cfg); note(v == null ? `Max tokens: auto, ${K(sug)} for ${cfg.model}.` : `Max tokens: ${K(v)} per reply${v === sug ? " (suggested for this model)" : ""}.`, "tan"); };
+      const set = v => { cfg.maxTokens = v; saveConfig(cfg); popup(v == null ? `Max tokens: auto, ${K(sug)} for ${cfg.model}.` : `Max tokens: ${K(v)} per reply${v === sug ? " (suggested for this model)" : ""}.`, "tan"); };
       if (arg === "auto") return set(null);
       const n = /^(\d+(?:\.\d+)?)\s*k$/i.test(arg) ? parseFloat(arg) * 1024 : +arg; // /max-tokens 8k or /max-tokens 8192
       if (n >= 1024 && n <= 131072) return set(Math.round(n));
@@ -1124,7 +1160,7 @@ async function command(line) {
     }
     case "/temp": {
       const rec = agent.recommendedTemp(), f = n => n.toFixed(1);
-      const set = v => { cfg.temperature = v; saveConfig(cfg); note(v == null ? `Temperature: auto, the model's recommended ${rec != null ? f(rec) : "server default"}.` : `Temperature: ${f(v)}${v === rec ? " (recommended for this model)" : ""}.`, "tan"); };
+      const set = v => { cfg.temperature = v; saveConfig(cfg); popup(v == null ? `Temperature: auto, the model's recommended ${rec != null ? f(rec) : "server default"}.` : `Temperature: ${f(v)}${v === rec ? " (recommended for this model)" : ""}.`, "tan"); };
       if (arg === "auto") return set(null);
       if (arg !== "" && +arg >= 0 && +arg <= 1) return set(Math.round(+arg * 10) / 10);
       // a slider of 11 stops, 0.0 to 1.0: ←→ moves, ⏎ keeps, a = auto, esc leaves it. Red (strict) shades to green (unpredictable).
@@ -1155,7 +1191,7 @@ async function command(line) {
       });
     }
     case "/mode": {
-      const set = v => { cfg.mode = v; saveConfig(cfg); note(`Mode: ${modeName(v)}, ${MODE_INFO[v][1]}.`, "tan"); };
+      const set = v => { cfg.mode = v; saveConfig(cfg); popup(`Mode: ${modeName(v)}, ${MODE_INFO[v][1]}.`, "tan"); };
       const want = arg.toLowerCase().replace(/[^a-z]/g, ""); // /mode full, /mode read-only, /mode askfirst, or the old names
       const hit = want && MODES.find(m => m.replace(/[^a-z]/g, "") === want || modeName(m).toLowerCase().replace(/[^a-z]/g, "").startsWith(want));
       if (hit) return set(hit);
@@ -1186,16 +1222,16 @@ async function command(line) {
     case "/gallery": {
       gallery.opened = true; openGallery();
       const n = galleryItems("all", false).length;
-      return note(`Gallery opened in your browser: ${n ? `${n} thing${n > 1 ? "s" : ""} Moltro has made, newest first` : "nothing made yet"}. Pick This session, Today or All time at the top.`, "tan");
+      return popup(`Gallery opened in your browser: ${n ? `${n} thing${n > 1 ? "s" : ""} Moltro has made, newest first` : "nothing made yet"}. Pick This session, Today or All time at the top.`, "tan");
     }
     case "/websearch": {
       if (arg) {
         history = history.filter(h => !h.startsWith("/websearch")); // keep the key out of ↑ history
         cfg.searchKey = arg.trim(); saveConfig(cfg); agent.refreshPrompt();
-        return note(`Web search is on (${cfg.searchKey.startsWith("tvly-") ? "Tavily" : "Ollama"}). The key is saved in ~/.moltro/config.json, readable only by you.`, "tan");
+        return popup(`Web search is on (${cfg.searchKey.startsWith("tvly-") ? "Tavily" : "Ollama"}). The key is saved in ~/.moltro/config.json, readable only by you.`, "tan");
       }
       const k = webKey(cfg);
-      if (k) return note(`Web search is on (${k.startsWith("tvly-") ? "Tavily" : "Ollama"}). To change the key: /websearch <new key>`, "tan");
+      if (k) return popup(`Web search is on (${k.startsWith("tvly-") ? "Tavily" : "Ollama"}). To change the key: /websearch <new key>`, "tan");
       note("Web search needs a free key. Moltro can already read pages you give it a link to.", "w");
       note("Best for local models: Tavily. Sign up at https://app.tavily.com , copy your key (starts with tvly-), then type /websearch tvly-…");
       note("Or Ollama: create a key at https://ollama.com/settings/keys , then type /websearch <key>");
@@ -1203,19 +1239,26 @@ async function command(line) {
     }
     case "/compact":
       if (agent.busy) return note("Moltro is busy. Press esc first.", "red");
-      try { note((await agent.compact()) ? "Conversation compacted. Moltro kept a summary." : "Nothing to compact yet.", "tan"); saveSession(); }
+      try { popup((await agent.compact()) ? "Conversation compacted. Moltro kept a summary." : "Nothing to compact yet.", "tan"); saveSession(); }
       catch (e) { note("Compact failed: " + e.message, "red"); setMascot("error"); }
       return;
+    case "/notifications": { // two switches: ⏎ flips the highlighted one and the menu stays open
+      const state = k => (cfg[k] === false ? C.red("off") : C.grn("on ")) + "  ";
+      const items = () => [{ label: "Notifications", hint: state("notifications") + "macOS alert and bell when a task finishes or needs you", value: "notifications" },
+        { label: "Popups", hint: state("popups") + "“Using …”, ✓ mode changes, “Loaded …” and other status lines (errors always show)", value: "popups" }];
+      const open = at => openPicker("Notifications", items(), at, k => { cfg[k] = cfg[k] === false; saveConfig(cfg); open(k); }, { footer: () => C.mute("↑↓ choose · ⏎ turn on/off · esc done") });
+      return open("notifications");
+    }
     case "/stats": stats = { scope: 0, scroll: 0 }; return render();
     case "/unload": {
-      if (arg === "voice") { unloadVoice(); pollMem(); return note("Unloaded the voice model. Holding space loads it again.", "tan"); }
+      if (arg === "voice") { unloadVoice(); pollMem(); return popup("Unloaded the voice model. Holding space loads it again.", "tan"); }
       if (!cfg.model) return note("No model selected.");
       if (agent.busy) return note("Moltro is working. Press esc to stop it first, then /unload.");
-      try { await unloadModel(cfg.provider, cfg.model); modelState = "unloaded"; note(`Unloaded ${cfg.model} from memory. It loads again when you send a message.`, "tan"); }
+      try { await unloadModel(cfg.provider, cfg.model); modelState = "unloaded"; popup(`Unloaded ${cfg.model} from memory. It loads again when you send a message.`, "tan"); }
       catch (e) { note(`Couldn't unload ${cfg.model}: ${e.message}`, "red"); }
       return render();
     }
-    case "/delete": if (shellRun) return note(SHELL_BUSY, "red"); await whenIdle(); deleteSession(session.id); scroll = 0; return note("Deleted that conversation. Fresh start.", "tan");
+    case "/delete": if (shellRun) return note(SHELL_BUSY, "red"); await whenIdle(); deleteSession(session.id); scroll = 0; return popup("Deleted that conversation. Fresh start.", "tan");
     case "/rewind": return openRewind();
     case "/handoff": {
       if (agent.busy) return note("Moltro is busy. Press esc first.", "red");
@@ -1233,7 +1276,7 @@ async function command(line) {
         saveSession();
         // the fresh chat opens in a new terminal window, so this one stays as it is; with a goal (/handoff <goal>) it starts right away
         const text = arg && !draft.includes(arg) ? `${draft}\n\nWhat I want now: ${arg}` : draft;
-        if (openWindow(text, !!arg)) { note(`Opened the fresh chat in a new terminal window${arg ? " and sent the hand-off there" : " with the hand-off ready to edit and send"}. This chat stays here${n ? ` as “${session.name}”` : ""}.`, "tan"); return render(); }
+        if (openWindow(text, !!arg)) { popup(`Opened the fresh chat in a new terminal window${arg ? " and sent the hand-off there" : " with the hand-off ready to edit and send"}. This chat stays here${n ? ` as “${session.name}”` : ""}.`, "tan"); return render(); }
         agent.reset(); session = newSession(); scroll = 0; setMascot("idle"); // no new window (not a Mac, or it failed): switch this one over
         input = text; cursor = input.length;
         note(`Fresh chat. Moltro drafted this hand-off from ${n ? `“${session.name || n}”` : "your last chat"} (it's in /sessions). Edit it if you like, then press ⏎ to send.`, "tan");
@@ -1255,7 +1298,7 @@ async function command(line) {
       try { e.text = await agent.btw(arg); } catch (err) { e.text = err.message; e.err = true; }
       e.pending = false; saveSession(); return render();
     }
-    case "/clear": if (shellRun) return note(SHELL_BUSY, "red"); await whenIdle(); saveSession(); agent.reset(); session = newSession(); scroll = 0; setMascot("idle"); return note("Fresh start. The last conversation is in /sessions.", "tan");
+    case "/clear": if (shellRun) return note(SHELL_BUSY, "red"); await whenIdle(); saveSession(); agent.reset(); session = newSession(); scroll = 0; setMascot("idle"); return popup("Fresh start. The last conversation is in /sessions.", "tan");
     case "/sessions": return openSessions();
     case "/skills": {
       const all = loadSkills(agent.cwd);
@@ -1274,7 +1317,7 @@ async function command(line) {
       });
     }
     case "/mcp": {
-      if (arg === "reload") { stopMcp(); startMcp(); return note("Restarting MCP servers…", "tan"); }
+      if (arg === "reload") { stopMcp(); startMcp(); return popup("Restarting MCP servers…", "tan"); }
       if (!agent.mcp.length) note("No MCP servers set up.", "w");
       for (const m of agent.mcp) note(`${m.status === "ready" ? "●" : m.status === "error" ? "✗" : "◐"} ${m.name}  ${m.status === "ready" ? `${m.tools.length} tools: ${m.tools.map(t => t.name).join(", ")}` : m.status === "error" ? m.error : "starting…"}`, m.status === "ready" ? "grn" : m.status === "error" ? "red" : "tan");
       return note(`Servers live in ${MCP_CONFIG.replace(os.homedir(), "~")} (same format as Claude and LM Studio). Ask Moltro to add one, then /mcp reload.`);
@@ -1282,7 +1325,7 @@ async function command(line) {
     case "/rename":
       if (arg) return renameSession(session.id, arg);
       if (!cfg.model) return note("No model to ask. Type a name: /rename <name>.", "red");
-      renameAsked = true; note(agent.busy ? `${cfg.model} will name this chat when it finishes what it's doing.` : `Asking ${cfg.model} for a name…`, "dim");
+      renameAsked = true; popup(agent.busy ? `${cfg.model} will name this chat when it finishes what it's doing.` : `Asking ${cfg.model} for a name…`, "dim");
       return maybeRename();
     case "/media": { // moltromedia sits next to this file
       const app = decodeURIComponent(new URL("./moltromedia.js", import.meta.url).pathname), q = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
@@ -1291,7 +1334,7 @@ async function command(line) {
     }
     case "/help":
       help = { scroll: 0 }; return render();
-    case "/exit": return quit();
+    case "/exit": return quit("/exit");
     default: return note(`Unknown command ${cmd}. Type / to see them all.`, "red");
   }
 }
@@ -1386,7 +1429,8 @@ async function suggestNext() {
   try { const t = await agent.suggest(c.signal); if (c === ghostCtrl && !c.signal.aborted && !agent.busy && t) { ghost = t; render(); } } catch {}
 }
 // Rings the terminal bell and shows a macOS notification (for long tasks, when you've likely switched windows).
-function notify(msg) {
+function notify(msg) { // done, a question or an approval after 30s+ of work: the terminal bell and a macOS notification
+  if (cfg.notifications === false) return; // off in /notifications
   out.write("\x07");
   if (process.platform === "darwin") try { spawn("osascript", ["-e", "on run argv", "-e", 'display notification (item 1 of argv) with title "Moltro"', "-e", "end run", msg], { stdio: "ignore" }).on("error", () => {}); } catch {}
 }
@@ -1731,9 +1775,10 @@ keys.on("keypress", (str, key = {}) => {
   if (key.name === "space" && !key.ctrl && !key.meta && !pasting) { if (holdSpace()) return render(); } else burst = quick = 0;
   if (key.ctrl && key.name === "v") { const tok = clipboardImage(); if (tok) insert(tok); else note("No image on the clipboard. Copy an image (or an image file in Finder), then press ctrl+v. You can also drag an image file into the terminal."); return render(); }
   if (key.ctrl && key.name === "o") { showThoughts = !showThoughts; return render(); }
+  if ((key.meta && key.name === "c") || str === "ç") return toggleBare(); // ⌥C: esc+c with Option as Meta, else macOS types ç
   if (key.ctrl && key.name === "l") { out.write(`${E}2J`); prev = []; return render(); } // redraw the whole screen
   if (!input && ghost && !pasting && !answering && !renaming && !asking && ["tab", "left", "right"].includes(key.name) && !key.shift) { input = ghost; cursor = input.length; return render(); } // take the suggestion
-  if (key.ctrl && key.name === "c") { if (agent.busy) agent.abort(); else if (input) { input = ""; cursor = 0; } else return quit(); }
+  if (key.ctrl && key.name === "c") { if (agent.busy) agent.abort(); else if (input) { input = ""; cursor = 0; } else return quit("ctrl+c"); }
   else if (key.name === "escape") {
     if (agent.busy) agent.abort();
     else if (!input && (key.sequence === "\x1b\x1b" || Date.now() - lastEsc < 600)) { lastEsc = 0; openRewind(); } // two quick presses (sometimes one "\x1b\x1b")
@@ -1840,12 +1885,21 @@ setInterval(checkLoaded, 3000);
 // Sending a message to an unloaded model loads it first, so the reply doesn't look stuck.
 // The context Moltro asks LM Studio for: 128k, or the model's maximum if that's smaller. If that load fails (not enough memory), 32k.
 const lmsCtx = () => cfg.provider === "lmstudio" ? Math.min(131072, agent.modelInfo?.ctx || Infinity) : undefined;
-const load = async (p, m) => { try { await loadModel(p, m, lmsCtx()); } catch (err) { if (p !== "lmstudio" || lmsCtx() <= 32768) throw err; await loadModel(p, m, 32768); } };
+const loadIn = async (p, m) => { try { await loadModel(p, m, lmsCtx()); } catch (err) { if (p !== "lmstudio" || lmsCtx() <= 32768) throw err; await loadModel(p, m, 32768); } };
+// The "Loading model" bar. None of the servers report load progress over their APIs, so it's timed against how long this model
+// took last time (a "load" row in stats.jsonl). ponytail: an estimate; LM Studio's SDK websocket has a real %, if that's ever worth it.
+const lastLoad = (p, m) => { try { return fs.readFileSync(STATS_FILE, "utf8").split("\n").filter(l => l.includes('"k":"load"')).map(l => JSON.parse(l)).findLast(r => r.provider === p && r.model === m)?.ms || 0; } catch { return 0; } };
+const load = async (p, m) => {
+  if (await isLoaded(p, m)) return loadIn(p, m); // already in: no bar, and no 0-second time to throw off the next estimate (Ollama: renews keep_alive)
+  agent.loading = { model: m, t0: Date.now(), expect: lastLoad(p, m), pct: 0 }; render();
+  try { await loadIn(p, m); agent.record({ k: "load", provider: p, model: m, ms: Date.now() - agent.loading.t0 }); }
+  finally { agent.loading = null; render(); }
+};
 agent.ensureLoaded = async force => {
   // not checked yet (a message sent right after start): ask, so LM Studio doesn't load it on its own with a tiny context
   if (modelState === "unknown" && await isLoaded(cfg.provider, cfg.model) === false) modelState = "unloaded";
   if (modelState !== "unloaded" && !(force && modelState !== "loading")) return;
-  modelState = "loading"; const e = note(`Loading ${cfg.model} into memory…`, "tan"); render();
+  modelState = "loading"; const e = popup(`Loading ${cfg.model} into memory…`, "tan"); render();
   const t0 = Date.now();
   try { await load(cfg.provider, cfg.model); e.text = `Loaded ${cfg.model} (${secs(Date.now() - t0)}).`; }
   catch (err) { e.text = `Couldn't load ${cfg.model} up front (${err.message}); asking the server anyway.`; e.color = "red"; }
@@ -1862,7 +1916,7 @@ async function warm(all) {
     if (x?.state !== "loaded" && all && m === cfg.model) { await agent.ensureLoaded(true); x = await info(); }
     // Loaded with a tiny context (LM Studio's default is often 4-8k): Moltro's prompt and tools alone take ~4k, so reload it bigger.
     if (x?.state === "loaded" && x.loaded_context_length < 16384 && lmsCtx() > x.loaded_context_length && m === cfg.model) {
-      modelState = "loading"; const e = note(`${m} is loaded with only ${x.loaded_context_length} tokens of context, too small for Moltro's tools. Reloading it bigger…`, "tan"); render();
+      modelState = "loading"; const e = popup(`${m} is loaded with only ${x.loaded_context_length} tokens of context, too small for Moltro's tools. Reloading it bigger…`, "tan"); render();
       try { await unloadModel("lmstudio", m); await load("lmstudio", m); x = await info(); e.text = `Reloaded ${m} with ${x?.loaded_context_length || lmsCtx()} tokens of context.`; }
       catch (err) { e.text = `Couldn't reload ${m} with a bigger context (${err.message}). In LM Studio, load it with a context length of 16k or more.`; e.color = "red"; }
       modelState = "unknown"; checkLoaded();
@@ -1872,7 +1926,7 @@ async function warm(all) {
   }
   modelState = "loading"; render();
   try {
-    await fetch(PROVIDERS.ollama.replace("/v1", "/api/generate"), { method: "POST", body: JSON.stringify({ model: cfg.model, keep_alive: "30m" }), signal: AbortSignal.timeout(180000) });
+    await load("ollama", cfg.model);
     // the context Ollama actually gave the model (often smaller than its maximum); the gauge and auto-compact use this
     const ps = await (await fetch(PROVIDERS.ollama.replace("/v1", "/api/ps"), { signal: AbortSignal.timeout(3000) })).json();
     const ctx = ps.models?.find(m => m.name === cfg.model || m.model === cfg.model)?.context_length;
@@ -1898,12 +1952,31 @@ startMcp();
 
 /* ---------------- start / stop ---------------- */
 function restore() { out.write(`${E}?1006l${E}?1003l${E}?1002l${E}?1000l${E}?2004l${E}?25h${E}?1049l`); try { inp.setRawMode(false); } catch {} }
-function quit() {
+// Leaving: a big MOLTRO, then why it ended, and the error if something broke. Printed after the full-screen view is gone, so it
+// stays in the terminal's history.
+const LETTERS = {
+  M: ["███╗   ███╗", "████╗ ████║", "██╔████╔██║", "██║╚██╔╝██║", "██║ ╚═╝ ██║", "╚═╝     ╚═╝"],
+  O: [" ██████╗ ", "██╔═══██╗", "██║   ██║", "██║   ██║", "╚██████╔╝", " ╚═════╝ "],
+  L: ["██╗     ", "██║     ", "██║     ", "██║     ", "███████╗", "╚══════╝"],
+  T: ["████████╗", "╚══██╔══╝", "   ██║   ", "   ██║   ", "   ██║   ", "   ╚═╝   "],
+  R: ["██████╗ ", "██╔══██╗", "██████╔╝", "██╔══██╗", "██║  ██║", "╚═╝  ╚═╝"],
+};
+const WHY = { "/exit": "You typed /exit", "ctrl+c": "You pressed ctrl+c", SIGHUP: "The terminal window closed", SIGTERM: "Something asked Moltro to stop (SIGTERM)" };
+function goodbye(why, err) {
+  const tint = [C.tanL, C.tanL, C.tan, C.tan, C.tanD, C.tanD]; // light at the top to dark at the bottom, the shadow lines dimmer
+  const logo = (out.columns || 80) >= 56 ? LETTERS.M.map((_, r) => "  " + [..."MOLTRO"].map(c => LETTERS[c][r]).join("").replace(/█+/g, tint[r]).replace(/[╗╔╝╚═║]+/g, C.mute)) : ["  " + C.b(C.tan("M O L T R O"))];
+  console.log(["", ...logo, ""].join("\n"));
+  if (!err) return console.log(`  ${C.grn("✓")} ${C.w(WHY[why] || why)}${C.dim(" · no errors")}\n  ${C.dim(`Moltro filed everything away. Worked ${secs(agent.workedNow())} this session.`)}\n`);
+  console.error(`  ${C.red("✗")} ${C.w("Moltro crashed:")} ${C.red(err?.message || String(err))}`);
+  if (err?.stack) console.error(C.mute(err.stack.split("\n").slice(1).join("\n")));
+  console.error(`  ${C.dim("The chat is saved up to the last reply · exit code 1")}\n`);
+}
+function quit(why) {
   agent.abort(); saveSession(); stopMcp(); stopProcesses(); unloadVoice(); restore(); fs.rmSync(tmpDir, { recursive: true, force: true });
-  console.log(`Moltro filed everything away. Worked ${secs(agent.workedNow())} this session.`);
+  goodbye(why);
   process.exit(0);
 }
-process.on("uncaughtException", e => { unloadVoice(); restore(); console.error(e); process.exit(1); });
+process.on("uncaughtException", e => { unloadVoice(); restore(); goodbye(null, e); process.exit(1); });
 for (const sig of ["SIGHUP", "SIGTERM"]) process.on(sig, quit); // closing the window or a kill: save the chat, stop helpers, restore the terminal
 
 readline.emitKeypressEvents(keys, { escapeCodeTimeout: 50 }); // esc reacts in 50ms instead of 500ms
@@ -1914,14 +1987,14 @@ agent.onChange = render;
 
 setInterval(() => {
   const now = Date.now();
-  if (tickMascot(now) || agent.busy) render();
+  if (tickMascot(now) || agent.busy || agent.loading) render();
 }, 50);
 setInterval(maybeRename, 1000); // a waiting /rename also runs after /compact, /handoff and other busy stretches
 setInterval(() => { if (agent.busy && agent.tps > 0) { speed.push(agent.tps); if (speed.length > 12) speed.shift(); } }, 1000);
 
 // Everything Moltro uses gets started if it isn't running, in the background, so you can type right away.
 loadVoice(render).catch(e => note(`Voice input is off: ${e.message}`, "red")); // hold space to talk
-const status = note("Getting ready…");
+const status = popup("Getting ready…");
 status.startup = true; // not saved with the session
 const setStatus = (t, color = "dim") => { status.text = t; status.color = color; render(); };
 const started = await startServices();

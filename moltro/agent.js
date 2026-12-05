@@ -19,8 +19,9 @@ import { loadSkills, saveSkill } from "./skills.js";
 }
 
 // Both speak the OpenAI chat-completions API.
-// llamacpp: Prism's llama.cpp build in ~/.moltro/llama.cpp, which Moltro starts (see startServices) to serve every GGUF in its models folder
-export const PROVIDERS = { ollama: "http://localhost:11434/v1", lmstudio: "http://localhost:1234/v1", llamacpp: "http://localhost:1234/v1" };
+// llamacpp: Prism's llama.cpp build in ~/.moltro/llama.cpp, which Moltro starts (see startServices) to serve every GGUF in its models folder.
+// It gets its own port (llama.cpp's default, 8080): on 1234 it took LM Studio's port, so LM Studio's server couldn't start.
+export const PROVIDERS = { ollama: "http://localhost:11434/v1", lmstudio: "http://localhost:1234/v1", llamacpp: "http://localhost:8080/v1" };
 export const PROVIDER_NAMES = { ollama: "Ollama", lmstudio: "LM Studio", llamacpp: "llama.cpp" };
 
 const CONFIG_PATH = path.join(os.homedir(), ".moltro", "config.json");
@@ -937,6 +938,7 @@ export class Agent {
     this.sub = false; // true for helper agents: read-only tools, no helpers of their own
     this.onMedia = () => {};
     this.noEffort = new Set();
+    this.bare = false; // chat only (⌥C): no system prompt and no tools, so replies start fast; set by the UI
     this.reset();
   }
   reset() {
@@ -1043,9 +1045,9 @@ export class Agent {
   // One streamed model reply. Updates the chat as text, reasoning and tool calls arrive.
   async complete(signal, deep = true) {
     const tReq = Date.now(); // /stats times a reply from the request, so reading the prompt counts too
-    const tools = this.toolDefs();
+    const tools = this.bare ? [] : this.toolDefs(); // chat only: no tools, and no system prompt (messages[0]) below
     // max_tokens: a runaway reply ends at ~32k tokens instead of running until the context is full (see cut in stream)
-    const body = { model: this.cfg.model, messages: this.slim(this.messages), tools, stream: true, stream_options: { include_usage: true }, max_tokens: this.maxReply() };
+    const body = { model: this.cfg.model, messages: this.slim(this.bare ? this.messages.slice(1) : this.messages), tools, stream: true, stream_options: { include_usage: true }, max_tokens: this.maxReply() };
     // Effort → thinking: low = off, medium = the model's default, high = deepest. Only for models that think.
     // High effort thinks hardest where it pays off (planning the task, the final review); the steps in between think normally.
     const fixed = /gemma-?4|qwen3\.8|inkling/i.test(this.cfg.model); // these put the thinking switch at the very top of the prompt: keep it steady
@@ -1154,6 +1156,12 @@ export class Agent {
     this.record?.({ k: "reply", model: this.cfg.model, provider: this.cfg.provider, inTok: usage?.prompt_tokens ?? null, cached: usage?.prompt_tokens_details?.cached_tokens ?? null, outTok, ms: end - tReq,
       firstMs: tFirst ? tFirst - tReq : null, tps: tFirst && end - tFirst > 200 ? Math.round(outTok / ((end - tFirst) / 1000)) : null, think: reasoning.length > 0,
       ...(en && { wh: +en.wh.toFixed(4), w: Math.round(en.w), bat: pi.batteryWh && Math.round(pi.batteryWh), plug: pi.plugged }) });
+    // No text, thinking or tool call: say so instead of going quiet. A broken Ollama runner (e.g. out of GPU memory) answers
+    // every request "200 OK" with nothing in it, and a bad stop word ends the reply after one token.
+    if (!loop && !raw.trim() && !reasoning.trim() && !calls.some(Boolean)) {
+      const n = usage?.completion_tokens, log = { ollama: "~/.ollama/logs/server.log", llamacpp: "~/.moltro/services.log", lmstudio: "LM Studio's Developer logs" }[this.cfg.provider];
+      throw new Error(`${this.cfg.model} sent back an empty reply (${n ? `it stopped after ${n} token${n === 1 ? "" : "s"}` : "no output at all"}). If it keeps happening, the model or the server is broken: check ${log || "the server's log"}, or /unload it and try again.`);
+    }
     return { content: splitThink(raw).text, calls: calls.filter(Boolean), entry: ans, reasoning: reasoning + splitThink(raw).thought, loop, cut: !loop && finish === "length" };
   }
 
@@ -1374,7 +1382,7 @@ export class Agent {
       const rels = changed.map(f => path.relative(this.cwd, f));
       const mine = out.split("\n").filter(l => rels.some(r => l.startsWith(r))).slice(0, 40); // only errors in files this turn changed
       if (mine.length) {
-        this.add({ type: "info", text: `Type check found ${mine.length} error${mine.length > 1 ? "s" : ""} in the changed files, so Moltro is fixing them.`, color: "tan" });
+        this.add({ type: "info", popup: true, text: `Type check found ${mine.length} error${mine.length > 1 ? "s" : ""} in the changed files, so Moltro is fixing them.`, color: "tan" });
         this.messages.push({ role: "user", content: `The TypeScript check (tsc --noEmit) reports errors in files you changed:\n${mine.join("\n")}\nFix them.` });
         return true;
       }
@@ -1399,7 +1407,7 @@ export class Agent {
       }
       const diff = this.turnDiff();
       if (parts.length || diff) {
-        this.add({ type: "info", text: `Effort is high, so Moltro is checking its work${parts.length ? " (Moltro play-tested the page)" : ""} and reviewing its changes before finishing.`, color: "tan" });
+        this.add({ type: "info", popup: true, text: `Effort is high, so Moltro is checking its work${parts.length ? " (Moltro play-tested the page)" : ""} and reviewing its changes before finishing.`, color: "tan" });
         const text = [
           parts.length && `Moltro loaded the page(s) you changed:\n\n${parts.join("\n\n")}`,
           diff && `Your changes this turn:\n${diff}`,
@@ -1459,7 +1467,7 @@ export class Agent {
     }
     if (!problems.length) return false;
     state.gates = (state.gates || 0) + 1;
-    this.add({ type: "info", text: `Moltro checked the work before finishing and found ${problems.length} problem${problems.length > 1 ? "s" : ""}, so it's fixing ${problems.length > 1 ? "them" : "it"}.`, color: "tan" });
+    this.add({ type: "info", popup: true, text: `Moltro checked the work before finishing and found ${problems.length} problem${problems.length > 1 ? "s" : ""}, so it's fixing ${problems.length > 1 ? "them" : "it"}.`, color: "tan" });
     this.messages.push({ role: "user", content: `Before you finish, Moltro checked your work and found problems:\n\n${problems.join("\n\n")}\n\nFix them with your tools and check again. Then reply with a short summary for the user (what changed, how it was checked).` });
     return true;
   }
@@ -1514,7 +1522,7 @@ export class Agent {
     }, err => {
       if (!job.bg) return;
       if (job.cancelled) {
-        this.add({ type: "info", color: "dim", text: `Cancelled the ${job.kind} (job ${job.id}).${job.comfy ? "" : " Studio can't stop this kind of job, so it may still finish there (in the gallery)."}` });
+        this.add({ type: "info", popup: true, color: "dim", text: `Cancelled the ${job.kind} (job ${job.id}).${job.comfy ? "" : " Studio can't stop this kind of job, so it may still finish there (in the gallery)."}` });
         return (this.jobNotes ??= []).push(`(Moltro: the user cancelled background job ${job.id} (${job.kind}). Don't make it again unless they ask.)`);
       }
       this.add({ type: "info", color: "red", text: `Making the ${job.kind} (job ${job.id}) failed: ${err.message}` });
@@ -1557,8 +1565,8 @@ export class Agent {
     const now = `${this.cfg.mode}|${this.cfg.effort}`;
     let note = this.told !== now ? `[Moltro is in ${MODE_TEXT[this.cfg.mode] || this.cfg.mode} ${EFFORT_TEXT[this.cfg.effort] || ""}]` : "";
     if (this.cfg.effort === "high" && this.told === now) note = "[High effort: if this needs code changes, write your \"Plan:\" first.]";
-    this.told = now;
-    const news = this.jobNews(); if (news) note = note ? `${note}\n${news}` : news;
+    if (this.bare) note = ""; else this.told = now; // chat only: no notes about modes or jobs (told stays, so they come back with the tools)
+    const news = this.bare ? "" : this.jobNews(); if (news) note = note ? `${note}\n${news}` : news;
     if (note) { if (typeof content === "string") content = `${note}\n\n${content}`; else content[0].text = `${note}\n\n${content[0].text}`; }
     for (const m of this.messages) delete m.reasoning; // earlier thinking isn't shown to the model again (the chat templates drop it)
     const widened = this.lean && !this.wide && WIDE_WORDS.test(text);
@@ -1599,10 +1607,10 @@ export class Agent {
         const nTools = this.messages.reduce((n, m) => n + (m.role === "tool"), 0), since = nTools - (this.trimmedAt || 0);
         if (this.tokensUsed() > Math.min((this.window || 32768) * 0.6, 40000) && (since >= 8 || since < 0) && this.trimOld()) {
           this.trimmedAt = nTools;
-          this.add({ type: "info", text: "Moltro cleared old tool output from the model's memory to keep things fast. Recent work is untouched.", color: "dim" });
+          this.add({ type: "info", popup: true, text: "Moltro cleared old tool output from the model's memory to keep things fast. Recent work is untouched.", color: "dim" });
         }
         if (this.window && this.messages.length > 4 && this.tokensUsed() > this.window * 0.85) { // auto-compact before it overflows
-          this.add({ type: "info", text: "Context is almost full, so Moltro compacted the conversation to keep going.", color: "tan" });
+          this.add({ type: "info", popup: true, text: "Context is almost full, so Moltro compacted the conversation to keep going.", color: "tan" });
           await this.summarize(this.ctrl.signal);
           this.messages.push({ role: "user", content: `(The conversation was just compacted to free up context. Continue the current task: ${text.slice(0, 4000)})` });
         }
@@ -1612,7 +1620,7 @@ export class Agent {
           catch (e) {
             if (this.ctrl.signal.aborted || tries > 2 || !/terminated|fetch failed|ECONNRESET|socket|other side closed/i.test(`${e.message} ${e.cause?.message || ""}`)) throw e;
             this.streamingTool = null;
-            this.add({ type: "info", text: `Lost the connection to the model mid-reply, so Moltro is retrying (${tries}/2).`, color: "tan" });
+            this.add({ type: "info", popup: true, text: `Lost the connection to the model mid-reply, so Moltro is retrying (${tries}/2).`, color: "tan" });
             await new Promise(r => setTimeout(r, 2000 * tries));
           }
         }
@@ -1627,7 +1635,7 @@ export class Agent {
           const file = L.tool && (/"path"\s*:\s*"([^"]+)"/.exec(L.tool.args)?.[1] || null), tool = L.tool && (this.resolveName(L.tool.name) || L.tool.name);
           const what = L.where === "tool" ? `while writing ${file || "a file"}` : L.where === "thinking" ? "while thinking" : "in its answer";
           loops++;
-          this.add({ type: "info", color: loops > 2 ? "red" : "tan", text: `⟳ ${this.cfg.model} got stuck in a loop ${what}, repeating the same ${lines > 1 ? `${lines} lines` : "text"} ${L.times} times, so Moltro stopped it.${loops > 2 ? " It looped again, so Moltro ended this task. Try smaller steps or another model." : " Asking it to try again a different way."}` });
+          this.add({ type: "info", popup: true, color: loops > 2 ? "red" : "tan", text: `⟳ ${this.cfg.model} got stuck in a loop ${what}, repeating the same ${lines > 1 ? `${lines} lines` : "text"} ${L.times} times, so Moltro stopped it.${loops > 2 ? " It looped again, so Moltro ended this task. Try smaller steps or another model." : " Asking it to try again a different way."}` });
           this.record?.({ k: "tool", name: "loop", ok: false });
           if (loops > 2) break;
           this.messages.push({ role: "assistant", content: content || (L.where === "tool" ? `(started a ${tool} call${file ? ` for ${file}` : ""})` : "") });
@@ -1638,13 +1646,13 @@ export class Agent {
           const t = calls.at(-1), tool = t && (this.resolveName(t.name) || t.name), file = t && /"path"\s*:\s*"([^"]+)"/.exec(t.args)?.[1];
           const max = this.maxReply(), lines = Math.max(40, Math.min(300, Math.round(max / 100))); // ~10 tokens a line, half left for thinking
           loops++;
-          this.add({ type: "info", color: loops > 2 ? "red" : "tan", text: `✂ ${this.cfg.model}'s reply hit the length limit (${max} tokens)${t ? ` while writing a ${tool} call${file ? ` for ${file}` : ""}, so that call didn't run` : ""}.${loops > 2 ? " It happened again, so Moltro ended this task. Try smaller steps." : " Asking it to continue in smaller pieces."}` });
+          this.add({ type: "info", popup: true, color: loops > 2 ? "red" : "tan", text: `✂ ${this.cfg.model}'s reply hit the length limit (${max} tokens)${t ? ` while writing a ${tool} call${file ? ` for ${file}` : ""}, so that call didn't run` : ""}.${loops > 2 ? " It happened again, so Moltro ended this task. Try smaller steps." : " Asking it to continue in smaller pieces."}` });
           if (loops > 2) break;
           this.messages.push({ role: "assistant", content: content || (t ? `(started a ${tool} call${file ? ` for ${file}` : ""})` : "") });
           this.messages.push({ role: "user", content: `(Moltro: your last reply was cut off at the length limit of ${max} tokens${t ? `, so the ${tool} call${file ? ` for ${file}` : ""} did NOT run and nothing was written. Do it in smaller pieces: keep each write_file under about ${lines} lines, then add the rest with edit_file, or split it into several files` : ". Continue from where you stopped, more briefly"}. Keep your thinking short.)` });
           continue;
         }
-        if (!calls.length && content) { // some local models write tool calls as text instead of using the tool-call format
+        if (!calls.length && content && !this.bare) { // some local models write tool calls as text instead of using the tool-call format
           const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, ""); // "readFile" counts as read_file; "test" doesn't count as playtest
           const t = textToolCalls(content, n => { const r = this.resolveName(n); return r && norm(r) === norm(n) ? r : null; });
           if (t.calls.length) {
@@ -1652,6 +1660,7 @@ export class Agent {
             if (entry) { entry.text = t.rest; if (!t.rest) this.entries.splice(this.entries.indexOf(entry), 1); }
           }
         }
+        if (this.bare) calls = []; // chat only: it was offered no tools, so nothing it writes as a call runs
         // Low/medium effort: a plan that asks "does this look good?" ends the turn there, even if the model went on to call
         // tools in the same reply, so the user really gets to answer. (High effort plans and goes ahead on its own.)
         if (this.cfg.effort !== "high" && !this.turnOrig.size && calls.length && /\bplan\b[^\n]{0,20}:/i.test(content || "") && /^\s*1[.)]\s/m.test(content) && /look good|sound good|ok(ay)? to (go|proceed)|should i (go ahead|proceed|start)|want me to (go|start|build)/i.test(content)) calls = [];
@@ -1706,7 +1715,7 @@ export class Agent {
       if (step >= MAX_STEPS) this.add({ type: "info", color: "tan", text: `Moltro paused this task after ${MAX_STEPS} steps so it can't run forever. Send "continue" to keep going.` });
       this.onState("done");
     } catch (err) {
-      if (this.ctrl.signal.aborted) { this.add({ type: "info", text: "Stopped.", color: "dim" }); this.onState("idle"); }
+      if (this.ctrl.signal.aborted) { this.add({ type: "info", popup: true, text: "Stopped.", color: "dim" }); this.onState("idle"); }
       else { this.add({ type: "info", text: err.message, color: "red" }); this.onState("error"); }
     } finally {
       for (const e of this.entries) if (e.live) e.live = false;

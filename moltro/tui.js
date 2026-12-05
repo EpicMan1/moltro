@@ -42,6 +42,25 @@ export function wrap(text, w) {
 export const clip = (t, n) => { if (width(t) <= n) return t; let k = Math.min(t.length, n); while (k > 0 && width(t.slice(0, k)) > n - 1) k--; return t.slice(0, k) + "…"; };
 export const secs = ms => { const s = Math.floor(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
 
+// What each character of a typed "!command" is, so the input box can color it: "bang" (the !), "cmd" (a command name), "flag",
+// "str" (quoted), "var" ($NAME), "op" (| && ; > and friends), "arg" (anything else), null for spaces. Indexed like the string.
+const SH_RE = /\s+|'[^']*'?|"(?:\\.|[^"\\])*"?|\$\{[^}]*\}?|\$(?:\w+|[@*#?$!-])?|\d*>>?&?\d*|<<?|\|\||&&|[|;&()]|[^\s'"|;&<>()$]+/g;
+export function shellKinds(s) {
+  const k = Array(s.length).fill(null), b = s.indexOf("!");
+  if (b < 0) return k;
+  k[b] = "bang";
+  let cmd = true; // the next word is a command: at the start and after | && || ; & (
+  for (const m of s.slice(b + 1).matchAll(SH_RE)) {
+    const w = m[0];
+    let kind = null;
+    if (/^[|&;()]/.test(w)) { kind = "op"; cmd = true; }
+    else if (/^\d*[<>]/.test(w)) kind = "op"; // a redirect: the next word is a file
+    else if (!/^\s/.test(w)) { kind = /^['"]/.test(w) ? "str" : w[0] === "$" ? "var" : cmd ? "cmd" : w[0] === "-" ? "flag" : "arg"; cmd = false; }
+    k.fill(kind, b + 1 + m.index, b + 1 + m.index + w.length);
+  }
+  return k;
+}
+
 // A picture as terminal pixels. macOS sips scales it and writes a BMP we can read without libraries.
 export function thumbLines(file, cols, maxLines, sharp = true, tmpDir = path.join(process.env.TMPDIR || "/tmp")) { // sharp: 2 pixels a cell with ▄
   try {
